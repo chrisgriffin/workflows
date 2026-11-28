@@ -2,11 +2,11 @@
  * @jest-environment node
  *
  * `_reusable-node-ci.yml` — every target's CI gate. Its per-repo parts are
- * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`), and three of
- * its steps are shell that decides something: the scope step (docs-only or
- * the full gate, ops#976), the CLAUDE.md budget (ops#1045, ops#1286) and the
- * docs/ standard check (ops#1074, ops#1088). Each runs here, as the runner
- * would run it, against trees built in tmp.
+ * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`, `knip`), and
+ * three of its steps are shell that decides something: the scope step
+ * (docs-only or the full gate, ops#976), the CLAUDE.md budget (ops#1045,
+ * ops#1286) and the docs/ standard check (ops#1074, ops#1088). Each runs here,
+ * as the runner would run it, against trees built in tmp.
  */
 const {
   mkdirSync,
