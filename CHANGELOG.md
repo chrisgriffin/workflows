@@ -4,6 +4,21 @@ Every release of the fleet's shared workflows. Each entry is generated from
 the conventional-commit history by the release PR; a caller pinned to the
 floating `v1` tag receives every entry under that major on merge.
 
+## [1.8.0](https://github.com/chrisgriffin/workflows/compare/v1.7.4...v1.8.0) (2026-11-28)
+
+### Features
+
+- **ci:** run Knip in the shared Node CI behind an opt-in input ([07e9a78](https://github.com/chrisgriffin/workflows/commit/07e9a78f458ec61246656bd3c2d6e5aa629a34ef))
+
+### Bug Fixes
+
+- **ci:** untick the rollout criteria and name the knip input in headers ([627e9b8](https://github.com/chrisgriffin/workflows/commit/627e9b859e204e151d04397b03a55d799791308d))
+
+### Documentation
+
+- **spec:** Run Knip in the shared Node CI ([00a002f](https://github.com/chrisgriffin/workflows/commit/00a002ffb57e2724b2dabb22ac230dec619422c6))
+- **spec:** state the issue's Done means verbatim, rollout beside it ([19d68f7](https://github.com/chrisgriffin/workflows/commit/19d68f76d9af04feff1dbd464ea23c2d4370cd55))
+
 ## [1.7.4](https://github.com/chrisgriffin/workflows/compare/v1.7.3...v1.7.4) (2026-11-25)
 
 ### Bug Fixes
