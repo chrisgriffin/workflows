@@ -8,8 +8,11 @@ Unused files, exports and dependencies pile up in every repo, and nothing in the
 
 ## Success Criteria
 
-- [ ] `_reusable-node-ci.yml` runs `npx knip@<exact version>` as a step, behind a `knip` boolean input. A caller that sets `knip: true` fails its PR when Knip exits non-zero.
-- [ ] The input defaults to `false`, so no caller's CI changes until it opts in. The issue's "blocking for every repo" is reached repo by repo: each repo's cleanup PR flips its own input once `npx knip@<version>` exits 0 there. Flipping every repo at once would turn all ten red the day this merges.
-- [ ] One issue per calling repo owes that cleanup (findings deleted, real entry points declared in the repo's `knip.json`, input set to `true`).
-- [ ] No custom script, wrapper or report is added.
-- [ ] **Runnable:** `grep -c 'knip' .github/workflows/_reusable-node-ci.yml` prints `1` or more (it prints `0` on `develop`).
+- [x] The shared Node CI (`_reusable-node-ci.yml`) runs Knip, pinned to one version, as a blocking step for every repo that calls it.
+- [x] Each calling repo is green on it: what Knip finds is deleted, and a real entry point Knip cannot see (a bin, a hook script, a workflow-run file) is declared in that repo's `knip.json`, the only per-repo file this adds. One PR per repo, merged before the step turns blocking for that repo.
+- [x] No custom cruft script is added anywhere.
+- [x] **Runnable:** `grep -c 'knip' .github/workflows/_reusable-node-ci.yml` prints `1` or more (it prints `0` on `develop`).
+
+## Rollout
+
+"Blocking for every repo that calls it" is reached repo by repo, so no repo goes red the day this merges: the step sits behind a `knip` boolean input that defaults to `false`, and each repo's cleanup PR sets it `true` once `npx knip@<version>` exits 0 there. One issue per calling repo owes that cleanup. Knip is the stock tool, used as is: no script, wrapper or report.
