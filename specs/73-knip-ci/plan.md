@@ -10,7 +10,7 @@ Pin: 6.46.1 (published 2026-11-18, ten days old; 6.49.0 is the newest). Bump by 
 
 ## Surfaces touched
 
-- `_reusable-node-ci.yml` body: a new optional input with a default, no `permissions:` change, no secret added or removed, no check or job name changed. Every caller stub (ops, chrisgriffin.io, design-delta, agentic-ds, workstation, resume-kit, cg-kit, weather-star, config, token-atlas, enumerated by content on each `develop`) keeps working untouched, so no caller PR is needed to merge this.
+- `_reusable-node-ci.yml` body: a new optional input with a default, no `permissions:` change, no secret added or removed, no check or job name changed. Every caller stub (ten repos, enumerated by content on each `develop`) keeps working untouched, so no caller PR is needed to merge this.
 - Shakedown (build.md step 6): needs a run of a caller against this body on a branch; recorded in the PR body.
 - README.
 - cost — a Knip run measured 8 to 10 seconds locally on the two largest repos; billed as one minute per CI run, only in repos that opt in, none at merge.

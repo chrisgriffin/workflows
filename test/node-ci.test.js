@@ -75,6 +75,36 @@ describe("the inputs that replaced the per-repo tables", () => {
   })
 })
 
+// workflows#73 — Knip is the fleet's unused-code check: stock tool, pinned,
+// opt-in per repo until that repo's findings are cleared.
+describe("the Knip step (workflows#73)", () => {
+  const knip = steps.find(s => /knip/.test(s.run || ""))
+
+  it("is an optional boolean input that defaults to false", () => {
+    expect(doc.on.workflow_call.inputs.knip).toMatchObject({
+      required: false,
+      type: "boolean",
+      default: false,
+    })
+  })
+
+  it("runs the stock tool pinned to one exact version, no wrapper", () => {
+    expect(knip.run.trim()).toMatch(/^npx --yes knip@\d+\.\d+\.\d+$/)
+  })
+
+  it("runs only when the caller opted in and the change is not docs-only", () => {
+    expect(knip.if).toBe(
+      "inputs.knip && steps.scope.outputs.docs_only != 'true'",
+    )
+  })
+
+  it("runs after install, so Knip sees node_modules", () => {
+    expect(steps.indexOf(knip)).toBeGreaterThan(
+      steps.indexOf(stepNamed("Install dependencies")),
+    )
+  })
+})
+
 // ops#1434 — a ready release PR is verified on every event; a draft one is
 // skipped whatever skip_draft says, inside the callee (the one sanctioned
 // callee-only guard, build.md § Reusable workflows item 6).

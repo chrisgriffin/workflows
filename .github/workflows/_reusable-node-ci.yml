@@ -91,6 +91,16 @@ on:
         required: false
         type: boolean
         default: true
+      knip:
+        description: >-
+          Run Knip (https://knip.dev), pinned to one exact version, after the
+          repo's gate, so a PR that leaves an unused file, export or
+          dependency fails. Default false: a repo turns it on in the PR that
+          clears its findings and declares its real entry points in its own
+          `knip.json`, so no repo goes red the day this lands.
+        required: false
+        type: boolean
+        default: false
       claude_md_budget:
         description: >-
           The byte budget for this repo's CLAUDE.md, as a number. Set, the
@@ -535,3 +545,7 @@ jobs:
       - name: Run the repo's gate
         if: steps.scope.outputs.docs_only != 'true'
         run: ${{ inputs.run }}
+
+      - name: Knip
+        if: inputs.knip && steps.scope.outputs.docs_only != 'true'
+        run: npx --yes knip@6.46.1
