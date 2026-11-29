@@ -74,13 +74,14 @@ jobs:
     # still needs the mention.
     if: >-
       github.event.sender.type != 'Bot' &&
-      github.event.sender.login != 'cgio-agent' &&
+      (github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened')) &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association) &&
       (
         (github.event_name == 'issue_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
         (github.event_name == 'pull_request_review_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
         (github.event_name == 'pull_request_review' && (contains(github.event.review.body, '@claude') || (github.event.review.author_association == 'OWNER' && github.event.review.body != '' && !startsWith(github.event.review.body, '/')))) ||
-        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) ||
+        (github.event_name == 'issues' && github.event.action == 'opened')
       )
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -130,9 +131,12 @@ jobs:
             const author = (context.payload.comment || context.payload.review || context.payload.issue || {}).author_association
             const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(author)
             const body = (text || '').trim()
-            const owner = author === 'OWNER' && body !== '' && !body.startsWith('/')
-            const reply = allowed && (isRealMention(text) || owner)
+            const owner = author === 'OWNER' && e !== 'issues' && body !== '' && !body.startsWith('/')
+            const bot = context.payload.sender.login === 'cgio-agent'
+            const reply = allowed && !bot && (isRealMention(text) || owner)
             core.setOutput('reply', reply ? 'true' : 'false')
+            // Every opened issue is groomed (ops#2639), cgio-agent's included.
+            core.setOutput('groom', allowed && e === 'issues' && context.payload.action === 'opened' ? 'true' : 'false')
             if (!allowed) {
               core.info(`Author association is ${author || 'none'}, not OWNER, MEMBER or COLLABORATOR — skipping.`)
             } else if (!reply) {
@@ -200,3 +204,19 @@ jobs:
 
           echo "Dispatched mention.yml to chrisgriffin/ops" \
                "(thread #$THREAD, kind $EVENT_KIND, actor $ACTOR)."
+
+      # An opened issue is groomed at once by the operator (ops#2639). Same
+      # identifiers-only boundary; the operator reads the issue itself.
+      - name: Dispatch the groom
+        if: steps.detect.outputs.groom == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
+          TARGET: ${{ inputs.target }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          gh workflow run groom-on-open.yml \
+            --repo chrisgriffin/ops \
+            --ref develop \
+            -f target="$TARGET" \
+            -f issue="$ISSUE"

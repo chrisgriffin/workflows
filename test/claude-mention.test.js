@@ -85,8 +85,30 @@ describe("the detect step", () => {
       "const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(author)",
     )
     expect(detect).toContain(
-      "const reply = allowed && (isRealMention(text) || owner)",
+      "const reply = allowed && !bot && (isRealMention(text) || owner)",
     )
+  })
+
+  it("grooms every opened issue, cgio-agent's included, and never replies to an issue unless mentioned", () => {
+    expect(detect).toContain(
+      "allowed && e === 'issues' && context.payload.action === 'opened'",
+    )
+    expect(detect).toContain("e !== 'issues'")
+    expect(guard).toContain(
+      "(github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened'))",
+    )
+  })
+
+  it("dispatches groom-on-open.yml with identifiers only, once, after the detect", () => {
+    const groom = doc.jobs.dispatch.steps.find(
+      s => s.name === "Dispatch the groom",
+    )
+    expect(groom.if).toBe("steps.detect.outputs.groom == 'true'")
+    expect(groom.run).toMatch(
+      /gh workflow run groom-on-open\.yml \\\n\s+--repo chrisgriffin\/ops \\\n\s+--ref develop/,
+    )
+    expect(groom.run).toContain('-f issue="$ISSUE"')
+    expect(groom.run).not.toContain("${{")
   })
 
   it("skips an owner's empty review and slash commands (the PR loop gate owns /autofix)", () => {
