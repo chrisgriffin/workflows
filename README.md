@@ -112,11 +112,14 @@ jobs:
 
 Posts a ⏳ placeholder and dispatches the reply to the operator for a real
 `@claude` mention by the repo's owner, a member or a collaborator, and for any
-comment or review the owner writes. Anyone else gets nothing.
+comment or review the owner writes. Any issue opened by the owner, a member or
+a collaborator (cgio-agent included) also dispatches `groom-on-open.yml` on
+the operator, with the same secret; it posts no placeholder and gets no reply
+unless it mentions `@claude`. Anyone else gets nothing.
 
 - Inputs: `target` (required: the repo's overlay name in the operator).
-- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` on chrisgriffin/ops;
-  `TARGET_TOKEN` in ops itself).
+- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` and `groom-on-open.yml` on
+  the operator; `TARGET_TOKEN` in the operator itself).
 - The stub grants `issues: write` and `pull-requests: write`.
 
 ```yaml
