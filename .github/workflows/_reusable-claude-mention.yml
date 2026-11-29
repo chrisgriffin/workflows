@@ -1,13 +1,16 @@
 name: (reusable) Claude Mention
 
-# Answers two things: a real `@claude` mention by the repo's owner, a member
-# or a collaborator, and any comment or review the repo owner writes
-# (ops#1202, Chris 2026-09-29: a reply in progress must be visible on the
-# thread as a placeholder, never silent). Either way
-# the first thing on the thread is a ⏳ placeholder comment, which mention.yml
-# later replaces with the reply, or with ❌.
+# Does two jobs. It replies to two things: a real `@claude` mention by the
+# repo's owner, a member or a collaborator, and any comment or review the repo
+# owner writes (ops#1202, Chris 2026-09-29: a reply in progress must be
+# visible on the thread as a placeholder, never silent). Either way the first
+# thing on the thread is a ⏳ placeholder comment, which mention.yml later
+# replaces with the reply, or with ❌. And it grooms: any issue opened by the
+# owner, a member or a collaborator (cgio-agent included) dispatches
+# groom-on-open.yml on the operator (ops#2639), with no placeholder and no
+# reply unless the issue also mentions `@claude`.
 #
-# Nobody else gets a reply. The caller may be a public repo, and a mention
+# Nobody else gets a reply or a groom. The caller may be a public repo, and a mention
 # from a stranger would otherwise post a placeholder and start a Claude run
 # on the operator for anyone who typed the token (the author_association
 # gate below, in both the job `if:` and the detect step).
@@ -65,13 +68,16 @@ jobs:
   dispatch:
     # Ignore bot-authored events and cgio-agent (TARGET_TOKEN's actor, a real
     # User): mention.yml replies through them, and a reply that re-fired this
-    # would loop (ops#155, ops#220/#232). Only the repo's OWNER, a MEMBER or a
+    # would loop (ops#155, ops#220/#232). The one exception is an issue
+    # cgio-agent opens: it is groomed like any other (ops#2639), and the
+    # detect step still never replies to it. Only the repo's OWNER, a MEMBER or a
     # COLLABORATOR can reach the job at all; the association is read from
     # whichever of the comment, the review or the issue the event carries.
     # An OWNER comment or review needs no `@claude` — unless it is empty (a
     # bare approval) or a slash command (`/autofix` is the PR loop gate's),
-    # dropped here so neither allocates a runner (ops#571); an issue event
-    # still needs the mention.
+    # dropped here so neither allocates a runner (ops#571). An issue event
+    # needs the mention for a reply; an opened issue passes without one, for
+    # the groom.
     if: >-
       github.event.sender.type != 'Bot' &&
       (github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened')) &&
@@ -108,9 +114,11 @@ jobs:
       #
       # An owner comment counts without a mention, unless it is empty (a bare
       # approval) or a slash command: `/autofix` belongs to the PR loop gate.
+      # An issue is a reply only on a real mention, never from cgio-agent;
+      # separately, any opened issue sets `groom` (ops#2639).
       # The job `if:` above already requires an owner, member or collaborator;
       # the same check here is what a reviewer of this step can verify.
-      - name: Detect a real @claude mention or an owner comment
+      - name: Detect a real @claude mention, an owner comment or an opened issue
         id: detect
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
@@ -136,11 +144,14 @@ jobs:
             const reply = allowed && !bot && (isRealMention(text) || owner)
             core.setOutput('reply', reply ? 'true' : 'false')
             // Every opened issue is groomed (ops#2639), cgio-agent's included.
-            core.setOutput('groom', allowed && e === 'issues' && context.payload.action === 'opened' ? 'true' : 'false')
+            const groom = allowed && e === 'issues' && context.payload.action === 'opened'
+            core.setOutput('groom', groom ? 'true' : 'false')
             if (!allowed) {
               core.info(`Author association is ${author || 'none'}, not OWNER, MEMBER or COLLABORATOR — skipping.`)
+            } else if (!reply && groom) {
+              core.info('An opened issue with no reply owed — grooming it only, no placeholder.')
             } else if (!reply) {
-              core.info('Neither a real @claude mention nor an owner comment — skipping.')
+              core.info('Neither a real @claude mention, an owner comment nor an opened issue — skipping.')
             }
 
       # The placeholder: proof within seconds that the event fired and a reply
@@ -207,16 +218,42 @@ jobs:
 
       # An opened issue is groomed at once by the operator (ops#2639). Same
       # identifiers-only boundary; the operator reads the issue itself.
+      # `!cancelled()`, not the implicit `success()`: an issue opened with
+      # `@claude` is a reply and a groom, and a failed mention dispatch above
+      # must not also lose the groom.
       - name: Dispatch the groom
-        if: steps.detect.outputs.groom == 'true'
+        if: ${{ !cancelled() && steps.detect.outputs.groom == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
           TARGET: ${{ inputs.target }}
           ISSUE: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
-          gh workflow run groom-on-open.yml \
+
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::OPS_GH_TOKEN is not set, so issue #$ISSUE cannot" \
+                 "be dispatched to chrisgriffin/ops for grooming. Mint a" \
+                 "fine-grained PAT with actions:write on that repo and add it" \
+                 "as a repository secret."
+            exit 1
+          fi
+
+          # groom-on-open.yml may not be on the operator's develop yet (its
+          # half lands in a separate PR): a missing workflow warns and goes
+          # on, so no opened issue turns red for it. Any other failure fails.
+          if ! out=$(gh workflow run groom-on-open.yml \
             --repo chrisgriffin/ops \
             --ref develop \
             -f target="$TARGET" \
-            -f issue="$ISSUE"
+            -f issue="$ISSUE" 2>&1); then
+            echo "$out"
+            if grep -qiE 'could not find any workflows named groom-on-open|groom-on-open\.yml.*(404|not found)|(404|not found).*groom-on-open\.yml' <<<"$out"; then
+              echo "::warning::groom-on-open.yml was not found on" \
+                   "chrisgriffin/ops develop, so issue #$ISSUE was not" \
+                   "dispatched for grooming."
+              exit 0
+            fi
+            exit 1
+          fi
+          echo "$out"
+          echo "Dispatched groom-on-open.yml to chrisgriffin/ops (issue #$ISSUE)."

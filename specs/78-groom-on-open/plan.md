@@ -6,4 +6,4 @@
 
 - `.github/workflows/_reusable-claude-mention.yml`: no `permissions:` or secrets change; the new step uses the existing dispatch token, so no caller's ceiling or `secrets:` list moves. Every stub already triggers on `issues: [opened, ...]`.
 - `test/claude-mention.test.js`.
-- ops half: chrisgriffin/ops#2639 (`groom-on-open.yml`).
+- operator half: its `groom-on-open.yml`, in a separate PR there.

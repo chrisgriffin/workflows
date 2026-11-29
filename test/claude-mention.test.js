@@ -7,8 +7,10 @@
  * that safe. The responder it dispatches to (mention.yml in chrisgriffin/ops)
  * pins its own half there, including the ⏳ text both sides agree on.
  */
-const { readFileSync } = require("fs")
+const { readFileSync, writeFileSync, mkdtempSync, chmodSync } = require("fs")
+const { spawnSync } = require("child_process")
 const { join } = require("path")
+const os = require("os")
 const yaml = require("js-yaml")
 
 const WORKFLOW = join(
@@ -44,7 +46,7 @@ describe("the dispatch job's guard", () => {
     expect(ifIdx).toBeLessThan(stepsIdx)
   })
 
-  it("ignores bot-authored events and cgio-agent, whose replies would loop (ops#155)", () => {
+  it("ignores bot-authored events and cgio-agent, whose replies would loop (ops#155), except an issue cgio-agent opens, which is groomed", () => {
     expect(guard).toContain("github.event.sender.type != 'Bot'")
     expect(guard).toContain("github.event.sender.login != 'cgio-agent'")
   })
@@ -78,7 +80,9 @@ describe("the dispatch job's guard", () => {
 })
 
 describe("the detect step", () => {
-  const detect = step("Detect a real @claude mention or an owner comment")
+  const detect = step(
+    "Detect a real @claude mention, an owner comment or an opened issue",
+  )
 
   it("repeats the association gate where a reviewer can read it", () => {
     expect(detect).toContain(
@@ -103,12 +107,19 @@ describe("the detect step", () => {
     const groom = doc.jobs.dispatch.steps.find(
       s => s.name === "Dispatch the groom",
     )
-    expect(groom.if).toBe("steps.detect.outputs.groom == 'true'")
+    expect(groom.if).toBe(
+      "${{ !cancelled() && steps.detect.outputs.groom == 'true' }}",
+    )
     expect(groom.run).toMatch(
       /gh workflow run groom-on-open\.yml \\\n\s+--repo chrisgriffin\/ops \\\n\s+--ref develop/,
     )
     expect(groom.run).toContain('-f issue="$ISSUE"')
     expect(groom.run).not.toContain("${{")
+  })
+
+  it("logs a groom-only run as a groom, not as a skip", () => {
+    expect(detect).toContain("} else if (!reply && groom) {")
+    expect(detect).toContain("grooming it only")
   })
 
   it("skips an owner's empty review and slash commands (the PR loop gate owns /autofix)", () => {
@@ -184,5 +195,92 @@ describe("the dispatch to the operator", () => {
       "OPS_GH_TOKEN",
       "TARGET_TOKEN",
     ])
+  })
+})
+
+// Runs the groom step's own shell with a stub `gh` on PATH, so what is
+// asserted is what the step does, not what its text says.
+describe("the groom dispatch", () => {
+  const groom = doc.jobs.dispatch.steps.find(
+    s => s.name === "Dispatch the groom",
+  )
+  const steps = doc.jobs.dispatch.steps.map(s => s.name)
+
+  function run({ token, ghExit = 0, ghOut = "" }) {
+    const dir = mkdtempSync(join(os.tmpdir(), "groom-"))
+    const calls = join(dir, "calls")
+    writeFileSync(calls, "")
+    const gh = join(dir, "gh")
+    writeFileSync(
+      gh,
+      `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nprintf '%s\\n' ${JSON.stringify(ghOut)} >&2\nexit ${ghExit}\n`,
+    )
+    chmodSync(gh, 0o755)
+    const r = spawnSync("bash", ["-c", groom.run], {
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GH_TOKEN: token,
+        TARGET: "token-atlas",
+        ISSUE: "42",
+      },
+      encoding: "utf8",
+    })
+    return {
+      status: r.status,
+      out: r.stdout + r.stderr,
+      calls: readFileSync(calls, "utf8").trim(),
+    }
+  }
+
+  it("runs after the mention dispatch even when that failed: !cancelled(), not success()", () => {
+    expect(groom.if).toMatch(/^\$\{\{ !cancelled\(\) && /)
+    expect(steps.indexOf("Dispatch the groom")).toBeGreaterThan(
+      steps.indexOf("Dispatch to the operator"),
+    )
+  })
+
+  it("with no token, fails with its own error naming the secret, and calls nothing", () => {
+    const r = run({ token: "" })
+    expect(r.status).toBe(1)
+    expect(r.calls).toBe("")
+    expect(r.out).toMatch(/^::error::OPS_GH_TOKEN is not set.*#42.*grooming/m)
+  })
+
+  it("with a token, dispatches groom-on-open.yml with the target and issue", () => {
+    const r = run({ token: "t" })
+    expect(r.status).toBe(0)
+    expect(r.calls).toBe(
+      "workflow run groom-on-open.yml --repo chrisgriffin/ops --ref develop -f target=token-atlas -f issue=42",
+    )
+    expect(r.out).not.toMatch(/::(warning|error)::/)
+  })
+
+  // Every form gh reports a missing workflow in.
+  it.each([
+    "could not find any workflows named groom-on-open.yml",
+    "HTTP 404: Not Found (https://api.github.com/repos/chrisgriffin/ops/actions/workflows/groom-on-open.yml)",
+    "workflow groom-on-open.yml not found on the default branch",
+  ])("a missing groom-on-open.yml warns and exits 0: %s", ghOut => {
+    const r = run({ token: "t", ghExit: 1, ghOut })
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/^::warning::groom-on-open\.yml was not found/m)
+    expect(r.out).not.toMatch(/::error::/)
+  })
+
+  it("a 404 that does not name groom-on-open.yml (say, no access to the repo) still fails", () => {
+    const r = run({
+      token: "t",
+      ghExit: 1,
+      ghOut:
+        "HTTP 404: Not Found (https://api.github.com/repos/chrisgriffin/ops)",
+    })
+    expect(r.status).not.toBe(0)
+    expect(r.out).not.toMatch(/::warning::/)
+  })
+
+  it("any other dispatch failure still fails the step", () => {
+    const r = run({ token: "t", ghExit: 1, ghOut: "HTTP 500: Server Error" })
+    expect(r.status).not.toBe(0)
+    expect(r.out).not.toMatch(/::warning::/)
   })
 })
