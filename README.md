@@ -48,7 +48,9 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   `install_command` (`npm ci`), `skip_draft` (`true`; the stub must then list
   `ready_for_review` in its `pull_request.types`), `claude_md_budget` (empty:
   not budgeted), `docs_owed` (empty: no templated doc owed), `docs_only_paths`
-  (empty: every PR runs the full chain).
+  (empty: every PR runs the full chain), `knip` (`false`; `true` runs Knip, pinned
+  to one version, so unused code fails the PR: set it in the PR that clears
+  the repo's findings, with real entry points declared in its `knip.json`).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
   `GITHUB_TOKEN`).
 - The calling job grants `contents: read` and `packages: read`.

@@ -2,11 +2,11 @@
  * @jest-environment node
  *
  * `_reusable-node-ci.yml` — every target's CI gate. Its per-repo parts are
- * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`), and three of
- * its steps are shell that decides something: the scope step (docs-only or
- * the full gate, ops#976), the CLAUDE.md budget (ops#1045, ops#1286) and the
- * docs/ standard check (ops#1074, ops#1088). Each runs here, as the runner
- * would run it, against trees built in tmp.
+ * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`, `knip`), and
+ * three of its steps are shell that decides something: the scope step
+ * (docs-only or the full gate, ops#976), the CLAUDE.md budget (ops#1045,
+ * ops#1286) and the docs/ standard check (ops#1074, ops#1088). Each runs here,
+ * as the runner would run it, against trees built in tmp.
  */
 const {
   mkdirSync,
@@ -72,6 +72,36 @@ describe("the inputs that replaced the per-repo tables", () => {
       "NODE_AUTH_TOKEN",
     ])
     expect(doc.on.workflow_call.secrets.NODE_AUTH_TOKEN.required).toBe(false)
+  })
+})
+
+// workflows#73 — Knip is the fleet's unused-code check: stock tool, pinned,
+// opt-in per repo until that repo's findings are cleared.
+describe("the Knip step (workflows#73)", () => {
+  const knip = steps.find(s => /knip/.test(s.run || ""))
+
+  it("is an optional boolean input that defaults to false", () => {
+    expect(doc.on.workflow_call.inputs.knip).toMatchObject({
+      required: false,
+      type: "boolean",
+      default: false,
+    })
+  })
+
+  it("runs the stock tool pinned to one exact version, no wrapper", () => {
+    expect(knip.run.trim()).toMatch(/^npx --yes knip@\d+\.\d+\.\d+$/)
+  })
+
+  it("runs only when the caller opted in and the change is not docs-only", () => {
+    expect(knip.if).toBe(
+      "inputs.knip && steps.scope.outputs.docs_only != 'true'",
+    )
+  })
+
+  it("runs after install, so Knip sees node_modules", () => {
+    expect(steps.indexOf(knip)).toBeGreaterThan(
+      steps.indexOf(stepNamed("Install dependencies")),
+    )
   })
 })
 
