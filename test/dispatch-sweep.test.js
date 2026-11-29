@@ -1,0 +1,78 @@
+/**
+ * @jest-environment node
+ *
+ * `.github/actions/dispatch-sweep` — starts ops's conflict sweep. Runs the
+ * action's own shell with a stub `gh` on PATH, so what is asserted is what
+ * the step does, not what its text says.
+ */
+const { readFileSync, writeFileSync, mkdtempSync, chmodSync } = require("fs")
+const { spawnSync } = require("child_process")
+const { join } = require("path")
+const os = require("os")
+const yaml = require("js-yaml")
+
+const ACTION = join(
+  __dirname,
+  "..",
+  ".github",
+  "actions",
+  "dispatch-sweep",
+  "action.yml",
+)
+const step = yaml
+  .load(readFileSync(ACTION, "utf8"))
+  .runs.steps.find(s => s.run?.includes("gh workflow run"))
+
+function run({ token, ghExit = 0 }) {
+  const dir = mkdtempSync(join(os.tmpdir(), "dispatch-sweep-"))
+  const calls = join(dir, "calls")
+  writeFileSync(calls, "")
+  const gh = join(dir, "gh")
+  writeFileSync(
+    gh,
+    `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nexit ${ghExit}\n`,
+  )
+  chmodSync(gh, 0o755)
+  const r = spawnSync("bash", ["-c", step.run], {
+    env: { PATH: `${dir}:${process.env.PATH}`, GH_TOKEN: token },
+    encoding: "utf8",
+  })
+  return {
+    status: r.status,
+    out: r.stdout + r.stderr,
+    calls: readFileSync(calls, "utf8").trim(),
+  }
+}
+
+describe("#69 dispatch-sweep — a caller with no token still gets its release PR", () => {
+  it("passes the step token through as GH_TOKEN", () => {
+    expect(step.env.GH_TOKEN).toBe("${{ inputs.token }}")
+  })
+
+  it("with no token, exits 0 so the Release PR job goes on", () => {
+    const r = run({ token: "" })
+    expect(r.status).toBe(0)
+    expect(r.calls).toBe("")
+  })
+
+  it("with no token, warns that the sweep was not started and names the missing secret", () => {
+    const r = run({ token: "" })
+    expect(r.out).toMatch(/^::warning::.*conflict sweep.*not started/im)
+    expect(r.out).toMatch(/^::warning::.*OPS_GH_TOKEN/m)
+    expect(r.out).not.toMatch(/::error::/)
+  })
+
+  it("with a token, dispatches stale-grade-sweep.yml on ops at develop", () => {
+    const r = run({ token: "t" })
+    expect(r.status).toBe(0)
+    expect(r.calls).toBe(
+      "workflow run stale-grade-sweep.yml --repo chrisgriffin/ops --ref develop",
+    )
+    expect(r.out).not.toMatch(/::warning::/)
+  })
+
+  it("with a token, a failed dispatch still fails the step", () => {
+    const r = run({ token: "t", ghExit: 1 })
+    expect(r.status).not.toBe(0)
+  })
+})

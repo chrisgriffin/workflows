@@ -143,7 +143,8 @@ lists the shipping PRs, and dispatches the operator's conflict sweep.
 - Secrets: `RELEASE_PR_TOKEN` (a PAT, so the PR's checks fire; its account
   also authors the release commit, and a token that cannot read `/user`, an
   App installation token like `GITHUB_TOKEN`, leaves `github-actions[bot]`),
-  `OPS_GH_TOKEN` (the sweep dispatch), `NODE_AUTH_TOKEN` (optional).
+  `OPS_GH_TOKEN` (the sweep dispatch; a repo outside the fleet leaves it
+  unset and gets a warning instead of a sweep), `NODE_AUTH_TOKEN` (optional).
 - Variables: `RELEASE_AS` (optional), an Actions variable on the calling
   repo, set in its settings rather than by a commit: a plain `X.Y.Z` (say
   `1.0.0`, which a commit never reaches from `0.x`) becomes the next version
@@ -293,6 +294,8 @@ jobs:
   Evaluator gate.
 - `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
   on chrisgriffin/ops with `token`; used by the Release PR and merge sweep.
+  With no `token` it warns that the sweep was not started and exits 0, so a
+  caller outside the fleet still gets its release PR (#69).
 
 ## This repo's own workflows
 
