@@ -16,7 +16,8 @@ over every `run:` block, on every workflow first.
 
 `develop`. `main` is the release branch: each push to `develop` refreshes the
 rolling `release/next` PR, and merging it cuts the release; never hand-bump
-`version`. How: [`README.md`](README.md) § Versions.
+`version`, except a `hotfix/…` PR into `main`, which bumps the patch and adds
+its CHANGELOG entry. How: [`README.md`](README.md) § Versions.
 
 ## Repo rules
 
