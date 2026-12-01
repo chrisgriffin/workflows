@@ -238,22 +238,12 @@ jobs:
             exit 1
           fi
 
-          # groom-on-open.yml may not be on the operator's develop yet (its
-          # half lands in a separate PR): a missing workflow warns and goes
-          # on, so no opened issue turns red for it. Any other failure fails.
-          if ! out=$(gh workflow run groom-on-open.yml \
+          # Every dispatch failure fails the step (#85): GitHub answers a
+          # token that cannot see chrisgriffin/ops with a 404 on the
+          # workflow URL, so no 404 may be read as "not deployed yet".
+          gh workflow run groom-on-open.yml \
             --repo chrisgriffin/ops \
             --ref develop \
             -f target="$TARGET" \
-            -f issue="$ISSUE" 2>&1); then
-            echo "$out"
-            if grep -qiE 'could not find any workflows named groom-on-open|groom-on-open\.yml.*(404|not found)|(404|not found).*groom-on-open\.yml' <<<"$out"; then
-              echo "::warning::groom-on-open.yml was not found on" \
-                   "chrisgriffin/ops develop, so issue #$ISSUE was not" \
-                   "dispatched for grooming."
-              exit 0
-            fi
-            exit 1
-          fi
-          echo "$out"
+            -f issue="$ISSUE"
           echo "Dispatched groom-on-open.yml to chrisgriffin/ops (issue #$ISSUE)."

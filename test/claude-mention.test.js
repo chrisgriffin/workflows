@@ -255,19 +255,17 @@ describe("the groom dispatch", () => {
     expect(r.out).not.toMatch(/::(warning|error)::/)
   })
 
-  // Every form gh reports a missing workflow in.
+  // A 404 on the workflow URL is #85's case, in groom-dispatch-access.test.js.
   it.each([
     "could not find any workflows named groom-on-open.yml",
-    "HTTP 404: Not Found (https://api.github.com/repos/chrisgriffin/ops/actions/workflows/groom-on-open.yml)",
     "workflow groom-on-open.yml not found on the default branch",
-  ])("a missing groom-on-open.yml warns and exits 0: %s", ghOut => {
+  ])("#85 a missing groom-on-open.yml fails the step too: %s", ghOut => {
     const r = run({ token: "t", ghExit: 1, ghOut })
-    expect(r.status).toBe(0)
-    expect(r.out).toMatch(/^::warning::groom-on-open\.yml was not found/m)
-    expect(r.out).not.toMatch(/::error::/)
+    expect(r.status).not.toBe(0)
+    expect(r.out).not.toMatch(/::warning::/)
   })
 
-  it("a 404 that does not name groom-on-open.yml (say, no access to the repo) still fails", () => {
+  it("a 404 on the bare repo URL (no access to the repo) fails", () => {
     const r = run({
       token: "t",
       ghExit: 1,
