@@ -4,6 +4,30 @@ Every release of the fleet's shared workflows. Each entry is generated from
 the conventional-commit history by the release PR; a caller pinned to the
 floating `v1` tag receives every entry under that major on merge.
 
+## [1.9.0](https://github.com/chrisgriffin/workflows/compare/v1.8.0...v1.9.0) (2026-12-01)
+
+### Features
+
+- **claude-mention:** dispatch a groom run when an issue is opened ([2154868](https://github.com/chrisgriffin/workflows/commit/21548688c057ee061699fdc23ac5c1dd9ce6ffba)), closes [#78](https://github.com/chrisgriffin/workflows/issues/78)
+
+### Bug Fixes
+
+- **claude-mention:** fail the groom dispatch on any error, a 404 included ([6836e6d](https://github.com/chrisgriffin/workflows/commit/6836e6d32ba864ffaef6ad02d509cf075c966bb0))
+- **claude-mention:** guard the groom dispatch and keep it past a failed reply ([6e81e1e](https://github.com/chrisgriffin/workflows/commit/6e81e1e76e64d00b5ffd0a6cfb75917605dcf11f))
+- **dispatch-sweep:** warn and go on when no sweep token is set ([c906210](https://github.com/chrisgriffin/workflows/commit/c90621008f96f556b546c5b7532a0b6ec3b64b8d))
+
+### Documentation
+
+- **claude:** add a CLAUDE.md in the fleet's shared shape ([246750f](https://github.com/chrisgriffin/workflows/commit/246750f8beeb73a33a435386c46f52b6180c91d1))
+- **claude:** allow the hotfix bump and add the spec folder ([7202cf9](https://github.com/chrisgriffin/workflows/commit/7202cf93005587c602615d6b9c05bd9045c895bc))
+- **spec:** dispatch a groom run when an issue is opened ([934d5a8](https://github.com/chrisgriffin/workflows/commit/934d5a82dde90c0850eed160e34d919eb001370e))
+
+### Build System
+
+- **deps-dev:** bump cross-spawn from 7.0.6 to 7.1.2 ([ab68c23](https://github.com/chrisgriffin/workflows/commit/ab68c233d58edf0aa4a8252954c3e862e75b9b7e))
+- **deps-dev:** bump glob from 14.0.4 to 14.0.7 ([91902d9](https://github.com/chrisgriffin/workflows/commit/91902d9ae848ba7846ec6844a0e7218a0ca9a4be))
+- **deps-dev:** bump minimatch from 11.0.5 to 11.0.10 ([386cf89](https://github.com/chrisgriffin/workflows/commit/386cf896e94241bd17364bd109967751740344f2))
+
 ## [1.8.0](https://github.com/chrisgriffin/workflows/compare/v1.7.4...v1.8.0) (2026-11-28)
 
 ### Features

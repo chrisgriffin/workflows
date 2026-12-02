@@ -112,11 +112,14 @@ jobs:
 
 Posts a ⏳ placeholder and dispatches the reply to the operator for a real
 `@claude` mention by the repo's owner, a member or a collaborator, and for any
-comment or review the owner writes. Anyone else gets nothing.
+comment or review the owner writes. Any issue opened by the owner, a member or
+a collaborator (cgio-agent included) also dispatches `groom-on-open.yml` on
+the operator, with the same secret; it posts no placeholder and gets no reply
+unless it mentions `@claude`. Anyone else gets nothing.
 
 - Inputs: `target` (required: the repo's overlay name in the operator).
-- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` on chrisgriffin/ops;
-  `TARGET_TOKEN` in ops itself).
+- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` and `groom-on-open.yml` on
+  the operator; `TARGET_TOKEN` in the operator itself).
 - The stub grants `issues: write` and `pull-requests: write`.
 
 ```yaml
@@ -143,7 +146,8 @@ lists the shipping PRs, and dispatches the operator's conflict sweep.
 - Secrets: `RELEASE_PR_TOKEN` (a PAT, so the PR's checks fire; its account
   also authors the release commit, and a token that cannot read `/user`, an
   App installation token like `GITHUB_TOKEN`, leaves `github-actions[bot]`),
-  `OPS_GH_TOKEN` (the sweep dispatch), `NODE_AUTH_TOKEN` (optional).
+  `OPS_GH_TOKEN` (the sweep dispatch; a repo outside the fleet leaves it
+  unset and gets a warning instead of a sweep), `NODE_AUTH_TOKEN` (optional).
 - Variables: `RELEASE_AS` (optional), an Actions variable on the calling
   repo, set in its settings rather than by a commit: a plain `X.Y.Z` (say
   `1.0.0`, which a commit never reaches from `0.x`) becomes the next version
@@ -293,6 +297,8 @@ jobs:
   Evaluator gate.
 - `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
   on chrisgriffin/ops with `token`; used by the Release PR and merge sweep.
+  With no `token` it warns that the sweep was not started and exits 0, so a
+  caller outside the fleet still gets its release PR (#69).
 
 ## This repo's own workflows
 
