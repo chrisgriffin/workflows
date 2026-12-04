@@ -4,6 +4,13 @@ Every release of the fleet's shared workflows. Each entry is generated from
 the conventional-commit history by the release PR; a caller pinned to the
 floating `v1` tag receives every entry under that major on merge.
 
+## [1.9.1](https://github.com/chrisgriffin/workflows/compare/v1.9.0...v1.9.1) (2026-12-03)
+
+### Bug Fixes
+
+- **mention:** retry a GitHub server error on the mention dispatch ([60d5233](https://github.com/chrisgriffin/workflows/commit/60d5233330311fa4b5e53b9ae0832e2ff58e3967))
+- **mention:** retry the groom dispatch and transport errors too ([a6a446d](https://github.com/chrisgriffin/workflows/commit/a6a446deb175a7e514d68cee3050b37fe361397c))
+
 ## [1.9.0](https://github.com/chrisgriffin/workflows/compare/v1.8.0...v1.9.0) (2026-12-01)
 
 ### Features
