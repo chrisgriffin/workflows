@@ -103,7 +103,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  # The release PR's Evaluator status, posted by the last step (ops#1372).
+  # The release PR's Evaluator status, posted by the last release step
+  # (ops#1372); only the sweep dispatch runs after it.
   # Every caller's stub grants it; a reusable asking for more fails at start.
   statuses: write
 
@@ -130,15 +131,6 @@ jobs:
     # the whole fleet's Actions usage — all stalled in `Calculate next version`.
     timeout-minutes: 10
     steps:
-      # A merge into develop can put open PRs in conflict: start ops's sweep
-      # now (ops#1268). It was its own job, Merge sweep, a billed minute per
-      # push for one API call; it rides this job instead (ops#1372). Push
-      # only: a hand re-run of the release PR is not a merge.
-      - uses: chrisgriffin/workflows/.github/actions/dispatch-sweep@develop
-        if: github.event_name == 'push'
-        with:
-          token: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
-
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
@@ -825,9 +817,11 @@ jobs:
       # The release PR's required Evaluator check (ops#1372). The gate used to
       # wake on every push to release/next just to post this; it now skips
       # release heads (_reusable-evaluator-gate.yml) and this job, already
-      # running, posts it. Last, on the sha it pushed: a failure anywhere
-      # above leaves the check expected and this run red, never a stale
-      # success. GITHUB_TOKEN, the identity the gate posts with: the release
+      # running, posts it. The last release step, on the sha it pushed: a
+      # failure anywhere above leaves the check expected and this run red,
+      # never a stale success. Only the sweep dispatch runs after it, so a
+      # failed dispatch turns this run red while Evaluator already shows
+      # success: that red is the dispatch's, not the release's. GITHUB_TOKEN, the identity the gate posts with: the release
       # PAT cannot write statuses (403, 2026-10-07). Same context and words as
       # the gate's phaseOf, so nothing a reader sees changes.
       - name: Post the release PR's Evaluator status
@@ -842,3 +836,18 @@ jobs:
             -f context=Evaluator \
             -f "description=Release or promotion PR — not graded" >/dev/null
           echo "Evaluator: success on $SHA"
+
+      # A merge into develop can put open PRs in conflict: start ops's sweep
+      # now (ops#1268). It was its own job, Merge sweep, a billed minute per
+      # push for one API call; it rides this job instead (ops#1372). Push
+      # only: a hand re-run of the release PR is not a merge. Last, and on
+      # `always()` (workflows#97): a failed dispatch once ran first and
+      # stopped release/next from being built at all; now it fails the job
+      # only after the release PR is up to date, and still runs when a
+      # release step failed or the run was cancelled (cancel-in-progress
+      # above, or timeout-minutes on a hung step), so no merge loses its
+      # sweep.
+      - uses: chrisgriffin/workflows/.github/actions/dispatch-sweep@develop
+        if: ${{ always() && github.event_name == 'push' }}
+        with:
+          token: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
