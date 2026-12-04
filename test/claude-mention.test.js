@@ -216,6 +216,9 @@ describe("the groom dispatch", () => {
       `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nprintf '%s\\n' ${JSON.stringify(ghOut)} >&2\nexit ${ghExit}\n`,
     )
     chmodSync(gh, 0o755)
+    // #90 retries a 5xx; a no-op `sleep` keeps the backoff out of the test.
+    writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexit 0\n")
+    chmodSync(join(dir, "sleep"), 0o755)
     const r = spawnSync("bash", ["-c", groom.run], {
       env: {
         PATH: `${dir}:${process.env.PATH}`,

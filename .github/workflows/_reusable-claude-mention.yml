@@ -203,15 +203,39 @@ jobs:
             exit 1
           fi
 
-          gh workflow run mention.yml \
-            --repo chrisgriffin/ops \
-            --ref develop \
-            -f target="$TARGET" \
-            -f kind="$EVENT_KIND" \
-            -f thread="$THREAD" \
-            -f comment_id="$COMMENT_ID" \
-            -f actor="$ACTOR" \
-            -f placeholder_id="$PLACEHOLDER_ID"
+          # A GitHub server error (5xx) or a transport error, which carries
+          # no HTTP status (`Post "https://…": read: connection reset by
+          # peer`, an i/o or TLS timeout), is transient: retry it, up to
+          # three tries, so one blip does not drop the mention (#90).
+          # Anything else, a 4xx above all, fails at once and names gh's
+          # answer.
+          for attempt in 1 2 3; do
+            if out=$(gh workflow run mention.yml \
+              --repo chrisgriffin/ops \
+              --ref develop \
+              -f target="$TARGET" \
+              -f kind="$EVENT_KIND" \
+              -f thread="$THREAD" \
+              -f comment_id="$COMMENT_ID" \
+              -f actor="$ACTOR" \
+              -f placeholder_id="$PLACEHOLDER_ID" 2>&1); then
+              break
+            fi
+            if [ "$attempt" -lt 3 ] && {
+              grep -q 'HTTP 5[0-9][0-9]' <<<"$out" || {
+                ! grep -q 'HTTP [0-9][0-9][0-9]' <<<"$out" &&
+                  grep -Eq '(Get|Post) "https?://' <<<"$out"
+              }
+            }; then
+              echo "Dispatch attempt $attempt hit a transient error;" \
+                   "retrying: $out"
+              sleep $((attempt * 5))
+              continue
+            fi
+            echo "::error::Dispatching mention.yml to chrisgriffin/ops" \
+                 "failed (attempt $attempt): $out"
+            exit 1
+          done
 
           echo "Dispatched mention.yml to chrisgriffin/ops" \
                "(thread #$THREAD, kind $EVENT_KIND, actor $ACTOR)."
@@ -238,12 +262,33 @@ jobs:
             exit 1
           fi
 
-          # Every dispatch failure fails the step (#85): GitHub answers a
-          # token that cannot see chrisgriffin/ops with a 404 on the
-          # workflow URL, so no 404 may be read as "not deployed yet".
-          gh workflow run groom-on-open.yml \
-            --repo chrisgriffin/ops \
-            --ref develop \
-            -f target="$TARGET" \
-            -f issue="$ISSUE"
+          # Every non-transient dispatch failure fails the step (#85): GitHub
+          # answers a token that cannot see chrisgriffin/ops with a 404 on
+          # the workflow URL, so no 404 may be read as "not deployed yet".
+          # A 5xx or a transport error (no HTTP status, `Post "https://…":
+          # …`) is retried, up to three tries, as the mention dispatch above
+          # is (#90).
+          for attempt in 1 2 3; do
+            if out=$(gh workflow run groom-on-open.yml \
+              --repo chrisgriffin/ops \
+              --ref develop \
+              -f target="$TARGET" \
+              -f issue="$ISSUE" 2>&1); then
+              break
+            fi
+            if [ "$attempt" -lt 3 ] && {
+              grep -q 'HTTP 5[0-9][0-9]' <<<"$out" || {
+                ! grep -q 'HTTP [0-9][0-9][0-9]' <<<"$out" &&
+                  grep -Eq '(Get|Post) "https?://' <<<"$out"
+              }
+            }; then
+              echo "Groom dispatch attempt $attempt hit a transient error;" \
+                   "retrying: $out"
+              sleep $((attempt * 5))
+              continue
+            fi
+            echo "::error::Dispatching groom-on-open.yml to chrisgriffin/ops" \
+                 "failed (attempt $attempt): $out"
+            exit 1
+          done
           echo "Dispatched groom-on-open.yml to chrisgriffin/ops (issue #$ISSUE)."
