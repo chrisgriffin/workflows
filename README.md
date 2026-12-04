@@ -115,9 +115,10 @@ Posts a ⏳ placeholder and dispatches the reply to the operator for a real
 comment or review the owner writes. Any issue opened by the owner, a member or
 a collaborator (cgio-agent included) also dispatches `groom-on-open.yml` on
 the operator, with the same secret; it posts no placeholder and gets no reply
-unless it mentions `@claude`. Anyone else gets nothing. The reply dispatch
-retries a GitHub server error (5xx), up to three tries; any other failure, a
-4xx included, fails the run and names the error.
+unless it mentions `@claude`. Anyone else gets nothing. Both dispatches
+retry a GitHub server error (5xx) or a transport error with no HTTP status,
+up to three tries; any other failure, a 4xx included, fails the run and names
+the error.
 
 - Inputs: `target` (required: the repo's overlay name in the operator).
 - Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` and `groom-on-open.yml` on
