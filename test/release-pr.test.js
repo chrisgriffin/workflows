@@ -831,9 +831,9 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
     expect(commands).not.toMatch(/gh pr ready --undo/)
   })
 
-  it("posts the Evaluator status on the pushed head with GITHUB_TOKEN, last", () => {
+  it("posts the Evaluator status on the pushed head with GITHUB_TOKEN, last of the release steps", () => {
     expect(wf.permissions.statuses).toBe("write")
-    const last = steps.at(-1)
+    const last = steps.at(-2)
     expect(last.env.GH_TOKEN).toBe("${{ github.token }}")
     expect(last.env.SHA).toBe("${{ steps.build.outputs.sha }}")
     expect(last.run).toMatch(/statuses\/\$SHA/)
@@ -845,13 +845,22 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
     expect(build.run).toMatch(/sha=\$\(git rev-parse HEAD\)/)
   })
 
-  it("dispatches the sweep through the composite action on push, first", () => {
-    const first = steps[0]
-    expect(first.uses).toBe(
+  // workflows#97: run first, a failed dispatch (ops's HTTP 422, 2026-12-04)
+  // stopped release/next from being built. Last, it runs after the release
+  // PR is up to date, and on `!cancelled()` even when a release step failed.
+  it("dispatches the sweep through the composite action on push, last, after the release PR is built", () => {
+    const dispatch = steps.at(-1)
+    expect(dispatch.uses).toBe(
       "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
     )
-    expect(first.if).toBe("github.event_name == 'push'")
-    expect(first.with.token).toBe(
+    expect(
+      steps.filter(s => (s.uses || "").includes("dispatch-sweep")),
+    ).toHaveLength(1)
+    expect(steps.findIndex(s => s.name === "Create or update release PR")).toBeLessThan(
+      steps.length - 1,
+    )
+    expect(dispatch.if).toBe("${{ !cancelled() && github.event_name == 'push' }}")
+    expect(dispatch.with.token).toBe(
       "${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}",
     )
   })

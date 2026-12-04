@@ -130,15 +130,6 @@ jobs:
     # the whole fleet's Actions usage — all stalled in `Calculate next version`.
     timeout-minutes: 10
     steps:
-      # A merge into develop can put open PRs in conflict: start ops's sweep
-      # now (ops#1268). It was its own job, Merge sweep, a billed minute per
-      # push for one API call; it rides this job instead (ops#1372). Push
-      # only: a hand re-run of the release PR is not a merge.
-      - uses: chrisgriffin/workflows/.github/actions/dispatch-sweep@develop
-        if: github.event_name == 'push'
-        with:
-          token: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
-
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
@@ -842,3 +833,16 @@ jobs:
             -f context=Evaluator \
             -f "description=Release or promotion PR — not graded" >/dev/null
           echo "Evaluator: success on $SHA"
+
+      # A merge into develop can put open PRs in conflict: start ops's sweep
+      # now (ops#1268). It was its own job, Merge sweep, a billed minute per
+      # push for one API call; it rides this job instead (ops#1372). Push
+      # only: a hand re-run of the release PR is not a merge. Last, and on
+      # `!cancelled()` (workflows#97): a failed dispatch once ran first and
+      # stopped release/next from being built at all; now it fails the job
+      # only after the release PR is up to date, and still runs when a
+      # release step failed.
+      - uses: chrisgriffin/workflows/.github/actions/dispatch-sweep@develop
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        with:
+          token: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
