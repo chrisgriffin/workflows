@@ -847,21 +847,27 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
 
   // workflows#97: run first, a failed dispatch (ops's HTTP 422, 2026-12-04)
   // stopped release/next from being built. Last, it runs after the release
-  // PR is up to date, and on `!cancelled()` even when a release step failed.
-  it("dispatches the sweep through the composite action on push, last, after the release PR is built", () => {
+  // PR is up to date, and on `always()` even when a release step failed or
+  // the run was cancelled (cancel-in-progress, timeout-minutes).
+  it("dispatches the sweep on push, last, after every release step, even on a cancel (workflows#97)", () => {
     const dispatch = steps.at(-1)
+    const dispatchIndex = steps.length - 1
     expect(dispatch.uses).toBe(
       "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
     )
     expect(
       steps.filter(s => (s.uses || "").includes("dispatch-sweep")),
     ).toHaveLength(1)
-    expect(
-      steps.findIndex(s => s.name === "Create or update release PR"),
-    ).toBeLessThan(steps.length - 1)
-    expect(dispatch.if).toBe(
-      "${{ !cancelled() && github.event_name == 'push' }}",
-    )
+    for (const name of [
+      "Build release branch",
+      "Create or update release PR",
+      "Post the release PR's Evaluator status",
+    ]) {
+      const index = steps.findIndex(s => s.name === name)
+      expect(index).toBeGreaterThan(-1)
+      expect(index).toBeLessThan(dispatchIndex)
+    }
+    expect(dispatch.if).toBe("${{ always() && github.event_name == 'push' }}")
     expect(dispatch.with.token).toBe(
       "${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}",
     )
