@@ -4,6 +4,18 @@ Every release of the fleet's shared workflows. Each entry is generated from
 the conventional-commit history by the release PR; a caller pinned to the
 floating `v1` tag receives every entry under that major on merge.
 
+## [1.9.2](https://github.com/chrisgriffin/workflows/compare/v1.9.1...v1.9.2) (2026-12-03)
+
+### Bug Fixes
+
+- **dispatch-sweep:** a merge runs only ops's conflict sweep for its repo ([e37d9f1](https://github.com/chrisgriffin/workflows/commit/e37d9f1eb76d6c0600501ef36b945cccf01200a8)), closes [#93](https://github.com/chrisgriffin/workflows/issues/93)
+- **release-pr:** dispatch ops's sweep last, so a failed dispatch never stops release/next ([1b27a14](https://github.com/chrisgriffin/workflows/commit/1b27a1440fb496b66b9f2044e235a9edb86f2b77)), closes [#97](https://github.com/chrisgriffin/workflows/issues/97)
+- **release-pr:** dispatch the sweep on always(), so a cancelled run keeps it ([bc6ce04](https://github.com/chrisgriffin/workflows/commit/bc6ce04ab48ee45039ca70d99a239db86fe1b9aa))
+
+### Documentation
+
+- **dispatch-sweep:** full-run cost is about two minutes; README says the dispatch is scoped ([5f32cba](https://github.com/chrisgriffin/workflows/commit/5f32cbac3140f8b45b9419e8a73cfce029683994))
+
 ## [1.9.1](https://github.com/chrisgriffin/workflows/compare/v1.9.0...v1.9.1) (2026-12-03)
 
 ### Bug Fixes

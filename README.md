@@ -300,6 +300,9 @@ jobs:
   Evaluator gate.
 - `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
   on chrisgriffin/ops with `token`; used by the Release PR and merge sweep.
+  The dispatch is the conflict sweep scoped to the calling repo
+  (`sweep_type=sweep-conflicts`, `sweep_repo=$GITHUB_REPOSITORY`); the cron
+  and later unscoped runs do the rest.
   With no `token` it warns that the sweep was not started and exits 0, so a
   caller outside the fleet still gets its release PR (#69).
 

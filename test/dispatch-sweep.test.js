@@ -34,7 +34,11 @@ function run({ token, ghExit = 0 }) {
   )
   chmodSync(gh, 0o755)
   const r = spawnSync("bash", ["-c", step.run], {
-    env: { PATH: `${dir}:${process.env.PATH}`, GH_TOKEN: token },
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      GH_TOKEN: token,
+      GITHUB_REPOSITORY: "chrisgriffin/token-atlas",
+    },
     encoding: "utf8",
   })
   return {
@@ -62,11 +66,11 @@ describe("#69 dispatch-sweep — a caller with no token still gets its release P
     expect(r.out).not.toMatch(/::error::/)
   })
 
-  it("with a token, dispatches stale-grade-sweep.yml on ops at develop", () => {
+  it("#93 with a token, dispatches ops's conflict sweep for the calling repo alone", () => {
     const r = run({ token: "t" })
     expect(r.status).toBe(0)
     expect(r.calls).toBe(
-      "workflow run stale-grade-sweep.yml --repo chrisgriffin/ops --ref develop",
+      "workflow run stale-grade-sweep.yml --repo chrisgriffin/ops --ref develop -f sweep_type=sweep-conflicts -f sweep_repo=chrisgriffin/token-atlas",
     )
     expect(r.out).not.toMatch(/::warning::/)
   })
