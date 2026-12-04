@@ -856,10 +856,12 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
     expect(
       steps.filter(s => (s.uses || "").includes("dispatch-sweep")),
     ).toHaveLength(1)
-    expect(steps.findIndex(s => s.name === "Create or update release PR")).toBeLessThan(
-      steps.length - 1,
+    expect(
+      steps.findIndex(s => s.name === "Create or update release PR"),
+    ).toBeLessThan(steps.length - 1)
+    expect(dispatch.if).toBe(
+      "${{ !cancelled() && github.event_name == 'push' }}",
     )
-    expect(dispatch.if).toBe("${{ !cancelled() && github.event_name == 'push' }}")
     expect(dispatch.with.token).toBe(
       "${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}",
     )
