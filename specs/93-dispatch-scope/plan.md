@@ -1,6 +1,6 @@
 # Plan
 
-`.github/actions/dispatch-sweep/action.yml`: the `gh workflow run` line adds `-f sweep_type=sweep-conflicts -f sweep_repo="$GITHUB_REPOSITORY"`. ops accepts both inputs from ops#2838, which merges first: before it, ops refuses an input it does not declare.
+`.github/actions/dispatch-sweep/action.yml`: the `gh workflow run` line adds `-f sweep_type=sweep-conflicts -f sweep_repo="$GITHUB_REPOSITORY"`. ops accepts both inputs once its side of the change declares them, and that side merges first: before it, ops refuses an input it does not declare.
 
 ## Surfaces touched
 

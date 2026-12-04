@@ -4,7 +4,7 @@
 # repo's develop, and _reusable-merge-sweep.yml runs it for a repo with no
 # Release PR. Scoped to the conflict sweep for the calling repo (#93, ops#2838):
 # a merge needs nothing else at once, a scoped run bills about a minute where a
-# full one bills three, and the cron does the rest.
+# full one bills about two, and the cron does the rest.
 name: Dispatch the conflict sweep
 description: Dispatch stale-grade-sweep.yml on chrisgriffin/ops at develop.
 
