@@ -203,15 +203,31 @@ jobs:
             exit 1
           fi
 
-          gh workflow run mention.yml \
-            --repo chrisgriffin/ops \
-            --ref develop \
-            -f target="$TARGET" \
-            -f kind="$EVENT_KIND" \
-            -f thread="$THREAD" \
-            -f comment_id="$COMMENT_ID" \
-            -f actor="$ACTOR" \
-            -f placeholder_id="$PLACEHOLDER_ID"
+          # A GitHub server error (5xx) is transient: retry it, up to three
+          # tries, so one 500 does not drop the mention (#90). Anything else,
+          # a 4xx above all, fails at once and names gh's answer.
+          for attempt in 1 2 3; do
+            if out=$(gh workflow run mention.yml \
+              --repo chrisgriffin/ops \
+              --ref develop \
+              -f target="$TARGET" \
+              -f kind="$EVENT_KIND" \
+              -f thread="$THREAD" \
+              -f comment_id="$COMMENT_ID" \
+              -f actor="$ACTOR" \
+              -f placeholder_id="$PLACEHOLDER_ID" 2>&1); then
+              break
+            fi
+            if [ "$attempt" -lt 3 ] && grep -q 'HTTP 5[0-9][0-9]' <<<"$out"; then
+              echo "Dispatch attempt $attempt hit a GitHub server error;" \
+                   "retrying: $out"
+              sleep $((attempt * 5))
+              continue
+            fi
+            echo "::error::Dispatching mention.yml to chrisgriffin/ops" \
+                 "failed (attempt $attempt): $out"
+            exit 1
+          done
 
           echo "Dispatched mention.yml to chrisgriffin/ops" \
                "(thread #$THREAD, kind $EVENT_KIND, actor $ACTOR)."
