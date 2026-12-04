@@ -2,7 +2,9 @@
 # for its 20-minute cron, which GitHub fires hours late (ops#1268). One home
 # for the call (ops#1372): the Release PR job runs it on every push to a
 # repo's develop, and _reusable-merge-sweep.yml runs it for a repo with no
-# Release PR.
+# Release PR. Scoped to the conflict sweep for the calling repo (#93, ops#2838):
+# a merge needs nothing else at once, a scoped run bills about a minute where a
+# full one bills three, and the cron does the rest.
 name: Dispatch the conflict sweep
 description: Dispatch stale-grade-sweep.yml on chrisgriffin/ops at develop.
 
@@ -31,4 +33,6 @@ runs:
         fi
         gh workflow run stale-grade-sweep.yml \
           --repo chrisgriffin/ops \
-          --ref develop
+          --ref develop \
+          -f sweep_type=sweep-conflicts \
+          -f sweep_repo="$GITHUB_REPOSITORY"
