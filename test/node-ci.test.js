@@ -323,7 +323,7 @@ describe("the Budget CLAUDE.md step", () => {
     const r = run("2000", "# Rules\n\nCommits are Conventional Commits.\n")
     expect(r.code).toBe(1)
     expect(r.out).toMatch(
-      /::error file=CLAUDE\.md::restates "commits are Conventional Commits", whose one home is chrisgriffin\/ops shared\/agents\/conventions\.md/,
+      /::error file=CLAUDE\.md::restates "commits are Conventional Commits", whose one home is chrisgriffin\/ops shared\/agents\/issue-filing\.md/,
     )
   })
 
