@@ -1,8 +1,16 @@
 # Changelog
 
-Every release of the fleet's shared workflows. Each entry is generated from
-the conventional-commit history by the release PR; a caller pinned to the
-floating `v1` tag receives every entry under that major on merge.
+Every release of the fleet's shared workflows. Each entry is generated from the conventional-commit history by the release PR; a caller pinned to the floating `v1` tag receives every entry under that major on merge.
+
+## [1.9.4](https://github.com/chrisgriffin/workflows/compare/v1.9.3...v1.9.4) (2026-12-05)
+
+### Bug Fixes
+
+- **node-ci:** the inline RULES copy carries the two new voice rules ([3cc9f0e](https://github.com/chrisgriffin/workflows/commit/3cc9f0ee3302f88451a69cf47261dc4ab8740098))
+
+### Documentation
+
+- **specs:** the spec's criterion matches the issue's wording ([d90ed54](https://github.com/chrisgriffin/workflows/commit/d90ed547f5a92dc3647196bcedc4f9a88bbe0c79))
 
 ## [1.9.3](https://github.com/chrisgriffin/workflows/compare/v1.9.2...v1.9.3) (2026-12-05)
 
