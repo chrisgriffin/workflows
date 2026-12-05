@@ -6,5 +6,5 @@
 
 ## Success criteria
 
-- [x] The inline `RULES` in `_reusable-node-ci.yml` equals ops's `repo/single-source.json`. **Runnable:** from an ops checkout, `compareInline` in `repo/check-public-workflows.mjs` returns `[]` for this branch's `_reusable-node-ci.yml` (it returns the RULES finding for `v1` today).
+- [x] The inline `RULES` in `_reusable-node-ci.yml` equals the operator's `repo/single-source.json`. **Runnable:** in an operator checkout, `compareInline` in `repo/check-public-workflows.mjs` returns `[]` for this branch's `_reusable-node-ci.yml` (it returns the RULES finding for `v1` today).
 - [x] `npm run verify` passes.
