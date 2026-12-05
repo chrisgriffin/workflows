@@ -4,6 +4,12 @@ Every release of the fleet's shared workflows. Each entry is generated from
 the conventional-commit history by the release PR; a caller pinned to the
 floating `v1` tag receives every entry under that major on merge.
 
+## [1.9.3](https://github.com/chrisgriffin/workflows/compare/v1.9.2...v1.9.3) (2026-12-05)
+
+### Bug Fixes
+
+- **node-ci:** name each single-source rule's home after ops[#2934](https://github.com/chrisgriffin/workflows/issues/2934) ([0ac0046](https://github.com/chrisgriffin/workflows/commit/0ac0046b796b1493cd8661f53b94590439b5d583)), closes [#100](https://github.com/chrisgriffin/workflows/issues/100)
+
 ## [1.9.2](https://github.com/chrisgriffin/workflows/compare/v1.9.1...v1.9.2) (2026-12-03)
 
 ### Bug Fixes
