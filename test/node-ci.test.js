@@ -354,6 +354,24 @@ describe("the Budget CLAUDE.md step", () => {
     },
   )
 
+  // The two voice rows share one home; each must still fail, named and homed.
+  it.each([
+    ["No rah-rah positivity.", "Chris's voice is written once"],
+    [
+      "A rejected phrase never comes back reworded.",
+      "a rejected phrase never comes back reworded",
+    ],
+  ])(
+    "fails a restated voice rule, naming shared/agents/voice.md as its home: %s (#105)",
+    (line, name) => {
+      const r = run("2000", `# Rules\n\n${line}\n`)
+      expect(r.code).toBe(1)
+      expect(r.out).toContain(
+        `::error file=CLAUDE.md::restates "${name}", whose one home is chrisgriffin/ops shared/agents/voice.md`,
+      )
+    },
+  )
+
   it("skips, green and saying so, when the caller passes no budget", () => {
     const r = run("", "x".repeat(50000))
     expect(r.code).toBe(0)
