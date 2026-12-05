@@ -319,13 +319,40 @@ describe("the Budget CLAUDE.md step", () => {
     expect(run("2000", `| ${"x".repeat(401)} |\n`).code).toBe(0)
   })
 
-  it("fails a restated fleet rule, naming the rule and its home (ops#1286)", () => {
-    const r = run("2000", "# Rules\n\nCommits are Conventional Commits.\n")
-    expect(r.code).toBe(1)
-    expect(r.out).toMatch(
-      /::error file=CLAUDE\.md::restates "commits are Conventional Commits", whose one home is chrisgriffin\/ops shared\/agents\/issue-filing\.md/,
-    )
-  })
+  // One case per distinct home, so a row pointed at the wrong file fails here.
+  it.each([
+    [
+      "Commits are Conventional Commits.",
+      "commits are Conventional Commits",
+      "issue-filing.md",
+    ],
+    ["Never force-push.", "never force-push", "readme.md"],
+    [
+      "A copy restates where it already has a home.",
+      "a restatement is blocking",
+      "prompts-evaluator.md",
+    ],
+    [
+      "Every work request starts as a spec.",
+      "every work request starts as a spec",
+      "build.md",
+    ],
+    [
+      "Never set `Fable-plan-required` and `Status=Ready` in the same pass.",
+      "Fable-plan-required never pairs with Ready in one pass",
+      "routing.md",
+    ],
+    ["Avoid Rhythm triplets.", "the AI tells are listed once", "ai-tells.md"],
+  ])(
+    "fails a restated fleet rule, naming the rule and its home: %s (ops#1286)",
+    (line, name, home) => {
+      const r = run("2000", `# Rules\n\n${line}\n`)
+      expect(r.code).toBe(1)
+      expect(r.out).toContain(
+        `::error file=CLAUDE.md::restates "${name}", whose one home is chrisgriffin/ops shared/agents/${home}`,
+      )
+    },
+  )
 
   it("skips, green and saying so, when the caller passes no budget", () => {
     const r = run("", "x".repeat(50000))
