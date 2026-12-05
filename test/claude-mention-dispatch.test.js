@@ -50,7 +50,7 @@ function run(answers, script = dispatch.run) {
     .join("\n")
   writeFileSync(
     join(dir, "gh"),
-    `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nn=$(wc -l < "${calls}")\ncase "$n" in\n${cases}\nesac\nexit 0\n`,
+    `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nn=$(( $(wc -l < "${calls}") ))\ncase "$n" in\n${cases}\nesac\nexit 0\n`,
   )
   writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexit 0\n")
   chmodSync(join(dir, "gh"), 0o755)
