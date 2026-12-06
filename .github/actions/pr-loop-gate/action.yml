@@ -24,7 +24,8 @@ inputs:
   ops-token:
     description: >-
       A token with contents read on chrisgriffin/ops (OPS_GH_TOKEN, or
-      TARGET_TOKEN in ops itself), used only to check the gate script out.
+      TARGET_TOKEN in ops itself), used to check the gate script out, and
+      with actions write to start ops's sweep for the PR's event (#59).
     required: true
   target-token:
     description: >-
@@ -45,7 +46,7 @@ runs:
         OPS_TOKEN: ${{ inputs.ops-token }}
       run: |
         if [ -z "${OPS_TOKEN:-}" ]; then
-          echo "::error::OPS_GH_TOKEN is not set on this repo, so the gate cannot read its script out of chrisgriffin/ops. Add a token with contents read on that repo as a repository secret."
+          echo "::error::OPS_GH_TOKEN is not set on this repo, so the gate cannot read its script out of chrisgriffin/ops. Add a token with contents read and actions write on that repo as a repository secret: the gate reads its script with it and starts ops's sweep for the PR's event (#59)."
           exit 1
         fi
     # No `actions/checkout` of the CALLER: the gate reads the event payload
@@ -67,4 +68,6 @@ runs:
         EVALUATOR_FIRE_TOKEN: ${{ inputs.evaluator-fire-token }}
         AUTOFIX_FIRE_TOKEN: ${{ inputs.autofix-fire-token }}
         TARGET_TOKEN: ${{ inputs.target-token }}
+        # #59, ops#2996: the gate starts ops's sweep for this PR's event.
+        OPS_TOKEN: ${{ inputs.ops-token }}
       run: node .pr-loop-gate/pr-loop/gate.mjs

@@ -19,9 +19,10 @@ name: (reusable) Evaluator Gate
 # `secrets: inherit`):
 #   EVALUATOR_FIRE_TOKEN  # the Evaluator routine's API-trigger token
 #   AUTOFIX_FIRE_TOKEN    # the Autofix routine's API-trigger token
-#   OPS_GH_TOKEN          # a token that can read chrisgriffin/ops (contents:
-#                         # read), where the gate script lives; ops itself
-#                         # has TARGET_TOKEN instead
+#   OPS_GH_TOKEN          # a token with contents read and actions write on
+#                         # chrisgriffin/ops: it reads the gate script, and
+#                         # the script starts ops's sweep for the PR's event
+#                         # with it (#59); ops itself has TARGET_TOKEN instead
 # Optional:
 #   TARGET_TOKEN          # a cgio-agent PAT with pull-request write on the
 #                         # caller: the gate replies on inline finding
@@ -47,7 +48,7 @@ on:
         description: The Autofix routine's API-trigger token.
         required: false
       OPS_GH_TOKEN:
-        description: A token with contents read on chrisgriffin/ops, where the gate script lives.
+        description: A token with contents read and actions write on chrisgriffin/ops; it reads the gate script, which starts ops's sweep for the PR's event with it (#59).
         required: false
       TARGET_TOKEN:
         description: A cgio-agent PAT the gate replies on and resolves inline finding threads with (ops#1919), never an owner's token; in ops itself, also the token that reads the gate script.
