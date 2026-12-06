@@ -492,6 +492,21 @@ So.
     )
   })
 
+  it("refuses docs_owed: pr-form, no longer a doc a caller may owe (ops#2986)", () => {
+    for (const owed of [
+      "pr-form",
+      "architecture pr-form",
+      "pr-form  testing",
+    ]) {
+      const r = check(tree(), owed)
+      expect(r.code).toBe(1)
+      expect(r.out).toMatch(
+        /::error::docs_owed names 'pr-form', which is not a fleet doc template/,
+      )
+      expect(r.out).not.toMatch(/TypeError/)
+    }
+  })
+
   it("passes a caller that owes nothing and has no docs/", () => {
     const r = check(tree())
     expect(r.out).not.toContain("::error")
