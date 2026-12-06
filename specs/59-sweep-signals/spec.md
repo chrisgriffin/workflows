@@ -2,7 +2,7 @@
 
 Issue: chrisgriffin/workflows#59
 
-Spec: ops/specs/20261108-222510-event-driven-sweep. The sweep runs on the event instead of a 30-minute cron, so a PR that needs it is handled when the event happens, not up to half an hour later. Every sender uses the sweep's one entry point, a `workflow_dispatch` naming `sweep_type` (ops#2994), through `dispatch-sweep`. The gate script in ops sends a PR event and a pass (ops#2996); node-ci sends a red PR.
+Spec: ops/specs/20261108-222510-event-driven-sweep. The sweep runs on the event instead of a 30-minute cron, so a PR that needs it is handled when the event happens, not up to half an hour later. Every sender uses the sweep's one entry point, a `workflow_dispatch` naming `sweep_type`, through `dispatch-sweep`. The gate script in ops sends a PR event and a pass; node-ci sends a red PR.
 
 ## Functional requirements
 

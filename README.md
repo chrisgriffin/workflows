@@ -91,7 +91,7 @@ check cancelled on a head
 
 - Inputs: none.
 - Secrets: `EVALUATOR_FIRE_TOKEN`, `AUTOFIX_FIRE_TOKEN`, `OPS_GH_TOKEN` (reads
-  the gate script out of chrisgriffin/ops, and the script starts ops's sweep
+  the gate script out of the operator repo, and the script starts its sweep
   for the PR's event with it, #59; `TARGET_TOKEN` in ops itself),
   and, optionally, `TARGET_TOKEN`: a `cgio-agent` PAT the gate replies on
   inline finding threads and resolves them with (ops#1919). Without it the
@@ -307,7 +307,7 @@ jobs:
   chrisgriffin/ops at `develop` with `ops-token` and runs it; used by the
   Evaluator gate.
 - `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
-  on chrisgriffin/ops with `token`; used by the Release PR and merge sweep
+  on the operator repo with `token`; used by the Release PR and merge sweep
   (the conflict sweep, `type`'s default) and by node-ci on a red PR
   (`sweep-red-ci`, with `pr`). The dispatch is scoped to the calling repo
   (`sweep_type=$type`, `sweep_repo=$GITHUB_REPOSITORY`, `sweep_pr=$pr` when
