@@ -122,6 +122,22 @@ describe("the ci job's guard", () => {
     expect(guard).not.toContain("github.event.action == 'synchronize'")
   })
 
+  // #108: a push to main lands a tree the release PR's run already passed,
+  // unless the caller says this job never ran on that PR.
+  it("skips a push to main unless the caller passes skip_main_push: false", () => {
+    expect(guard.replace(/\s+/g, " ")).toContain(
+      "!(inputs.skip_main_push == true && github.event_name == 'push' && github.ref == 'refs/heads/main') &&",
+    )
+  })
+
+  it("skip_main_push is an optional boolean input that defaults to true", () => {
+    expect(doc.on.workflow_call.inputs.skip_main_push).toMatchObject({
+      required: false,
+      type: "boolean",
+      default: true,
+    })
+  })
+
   it("keeps the draft skip it already had", () => {
     expect(guard).toContain("inputs.skip_draft != true")
   })
@@ -401,7 +417,6 @@ describe("the Budget CLAUDE.md step", () => {
 describe("the Check docs/ step", () => {
   const step = stepNamed("Check docs/")
   const MANIFEST = JSON.parse(step.run.match(/^\s*const MANIFEST = (.*)$/m)[1])
-  const WIRE = MANIFEST["pr-form"].wire
 
   const write = (dir, rel, text) => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true })
@@ -425,13 +440,6 @@ describe("the Check docs/ step", () => {
     )
     return `${t.title}\n\n${blocks.join("\n\n")}\n`
   }
-  const wired = JSON.stringify({
-    hooks: {
-      PreToolUse: [
-        { matcher: "Bash", hooks: [{ type: "command", command: WIRE }] },
-      ],
-    },
-  })
   const ADR = `---
 status: proposed
 date: 2026-09-22
@@ -457,11 +465,10 @@ So.
     expect(step.env.EVENT).toBe("${{ github.event_name }}")
   })
 
-  it("the manifest names the five templates a caller may owe, each with its path, title and blocks", () => {
+  it("the manifest names the four templates a caller may owe, each with its path, title and blocks, and no wired hook (ops#2986)", () => {
     expect(Object.keys(MANIFEST).sort()).toEqual([
       "adr-index",
       "architecture",
-      "pr-form",
       "releasing",
       "testing",
     ])
@@ -475,9 +482,6 @@ So.
         if (b[0] === "fleet") expect(b[2]).toMatch(/^[0-9a-f]{64}$/)
       }
     }
-    expect(WIRE).toMatch(
-      /gh api "repos\/chrisgriffin\/ops\/contents\/plugins\/harness\/hooks\/pr-form\.mjs\?ref=develop"/,
-    )
   })
 
   it("rejects a docs_owed entry that is not a fleet template", () => {
@@ -486,6 +490,21 @@ So.
     expect(r.out).toMatch(
       /docs_owed names 'roadmap', which is not a fleet doc template/,
     )
+  })
+
+  it("refuses docs_owed: pr-form, no longer a doc a caller may owe (ops#2986)", () => {
+    for (const owed of [
+      "pr-form",
+      "architecture pr-form",
+      "pr-form  testing",
+    ]) {
+      const r = check(tree(), owed)
+      expect(r.code).toBe(1)
+      expect(r.out).toMatch(
+        /::error::docs_owed names 'pr-form', which is not a fleet doc template/,
+      )
+      expect(r.out).not.toMatch(/TypeError/)
+    }
   })
 
   it("passes a caller that owes nothing and has no docs/", () => {
@@ -550,23 +569,6 @@ So.
       "testing",
       "docs/testing.md",
       /an unsorted block/,
-    ],
-    [
-      "the hook not wired in settings",
-      { ".claude/settings.json": JSON.stringify({ hooks: {} }) },
-      "pr-form",
-      ".claude/settings.json",
-      /does not run ops's plugins\/harness\/hooks\/pr-form\.mjs from develop/,
-    ],
-    [
-      "a vendored hook copy still present",
-      {
-        ".claude/settings.json": wired,
-        ".claude/hooks/pr-form.mjs": "// the old copy\n",
-      },
-      "pr-form",
-      ".claude/hooks/pr-form.mjs",
-      /vendored copy/,
     ],
     [
       "a dated file under docs/",
@@ -664,15 +666,13 @@ So.
     },
   )
 
-  it("passes a filled templated doc, a wired hook and a well-formed ADR", () => {
+  it("passes a filled templated doc and a well-formed ADR", () => {
     const r = check(
       tree({
         "docs/testing.md": templated("testing"),
-        ".claude/settings.json": wired,
         "docs/adr/ADR-001-do-it.md": ADR,
         "docs/design.md": "# Design\n\nIt is.\n\n```sh\n# a comment\n```\n",
       }),
-      "pr-form",
     )
     // `testing` is not owed here, so its fleet block's words are not held
     // to the template's hash; everything else above is checked and passes.
