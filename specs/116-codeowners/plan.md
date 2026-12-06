@@ -3,7 +3,7 @@
 ## Approach
 
 - `.github/CODEOWNERS`: one rule per guarded path, a header saying what the file is for, no `*`.
-- `test/codeowners.test.js` (jest, no new dependency): no catch-all, every rule owned by `@chrisgriffin` alone, the file lists itself and the gate's three files, every listed path is tracked.
+- `test/codeowners.test.js` (jest, no new dependency): every rule a literal path (no glob character, not `/`, so no spelling of the catch-all), every rule owned by `@chrisgriffin` alone, the file lists itself and the gate's three files, every listed path is tracked.
 
 ## Surfaces touched
 

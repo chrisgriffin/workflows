@@ -20,6 +20,12 @@ const rules = text =>
       const [pattern, ...owners] = line.split(/\s+/)
       return { pattern, owners }
     })
+// A rule must name one literal path. Any glob character (`*`, `?`, `[`, `]`,
+// `!`, `\`) is refused, so no spelling of the catch-all (`*`, `**`, `**/*`,
+// `/**/*`, ...) gets through, and neither does `/`, whose empty path matches
+// every tracked file.
+const notLiteral = pattern =>
+  /[*?[\]!\\]/.test(pattern) || pattern.replace(/^\/+|\/+$/g, "") === ""
 const RULES = rules(readFileSync(join(ROOT, ".github", "CODEOWNERS"), "utf8"))
 const tracked = path =>
   execFileSync("git", ["ls-files", "--", path], { cwd: ROOT, encoding: "utf8" })
@@ -28,10 +34,33 @@ const tracked = path =>
     .filter(Boolean)
 
 describe(".github/CODEOWNERS", () => {
-  it("has rules and no catch-all", () => {
+  it("has rules, each a literal path: no glob, so no catch-all", () => {
     expect(RULES.length).toBeGreaterThan(0)
-    const catchAll = RULES.filter(r => /^\/?\*\*?$/.test(r.pattern))
-    expect(catchAll).toEqual([])
+    expect(RULES.map(r => r.pattern).filter(notLiteral)).toEqual([])
+  })
+
+  it.each([
+    "*",
+    "**",
+    "/*",
+    "/**",
+    "**/*",
+    "/**/*",
+    "*/**",
+    "*.*",
+    "/?*",
+    "[!x]*",
+    "\\*",
+    "/.github/**",
+    "/",
+    "//",
+  ])("refuses %p as a rule", pattern => {
+    expect(notLiteral(pattern)).toBe(true)
+  })
+
+  it("accepts a literal file or directory path", () => {
+    expect(notLiteral("/.github/CODEOWNERS")).toBe(false)
+    expect(notLiteral("/.github/actions/pr-loop-gate/")).toBe(false)
   })
 
   it("gives every rule to @chrisgriffin alone", () => {
