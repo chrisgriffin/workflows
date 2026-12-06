@@ -2,6 +2,8 @@
 
 Every release of the fleet's shared workflows. Each entry is generated from the conventional-commit history by the release PR; a caller pinned to the floating `v1` tag receives every entry under that major on merge.
 
+## [1.10.1](https://github.com/chrisgriffin/workflows/compare/v1.10.0...v1.10.1) (2026-12-06)
+
 ## [1.10.0](https://github.com/chrisgriffin/workflows/compare/v1.9.5...v1.10.0) (2026-12-06)
 
 ### Features
