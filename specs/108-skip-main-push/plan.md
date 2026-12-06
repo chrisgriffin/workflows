@@ -1,6 +1,6 @@
 # Plan
 
-Add a push-to-main clause to the `ci` job's `if:`; pin it in `test/node-ci.test.js`.
+Add a push-to-main clause to the `ci` job's `if:`, behind a `skip_main_push` input (default `true`) that a caller sets `false` on a job it runs only off a pull request; pin both in `test/node-ci.test.js`.
 
 ## Surfaces touched
 

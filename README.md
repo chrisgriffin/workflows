@@ -46,7 +46,10 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
 
 - Inputs: `run` (required: the gate chain), `node_version` (`22`),
   `install_command` (`npm ci`), `skip_draft` (`true`; the stub must then list
-  `ready_for_review` in its `pull_request.types`), `claude_md_budget` (empty:
+  `ready_for_review` in its `pull_request.types`), `skip_main_push` (`true`:
+  a push to `main` skips, since the release PR's run already passed that
+  tree; pass `false` on a job the stub runs only off a pull request, such as
+  a Node version matrix, or it never runs at all), `claude_md_budget` (empty:
   not budgeted), `docs_owed` (empty: no templated doc owed), `docs_only_paths`
   (empty: every PR runs the full chain), `knip` (`false`; `true` runs Knip, pinned
   to one version, so unused code fails the PR: set it in the PR that clears
