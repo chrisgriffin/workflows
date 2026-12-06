@@ -122,6 +122,13 @@ describe("the ci job's guard", () => {
     expect(guard).not.toContain("github.event.action == 'synchronize'")
   })
 
+  // #108: a push to main lands a tree the release PR's run already passed.
+  it("skips a push to main, and only that push", () => {
+    expect(guard).toContain(
+      "!(github.event_name == 'push' && github.ref == 'refs/heads/main')",
+    )
+  })
+
   it("keeps the draft skip it already had", () => {
     expect(guard).toContain("inputs.skip_draft != true")
   })

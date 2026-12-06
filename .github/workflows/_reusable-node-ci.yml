@@ -178,11 +178,16 @@ jobs:
     # satisfies a required check (probe: tmp/callee-skip-probe, dee7dff).
     # Every caller stub lists ready_for_review (checked on develop,
     # 2026-10-09), which this relies on.
+    #
+    # A push to main is skipped the same way (Chris, 2026-12-05; #108): it
+    # lands a tree the release PR's own run just passed, so running it again
+    # only cost minutes and one more chance at a flaky red.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.draft == false ||
-      (inputs.skip_draft != true &&
-       github.event.pull_request.head.ref != 'release/next')
+      !(github.event_name == 'push' && github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.draft == false ||
+       (inputs.skip_draft != true &&
+        github.event.pull_request.head.ref != 'release/next'))
     runs-on: ubuntu-latest
     # This job runs CALLER-SUPPLIED shell (`run: ${{ inputs.run }}`). Without
     # a permissions block the ceiling is the calling repo's default token —
