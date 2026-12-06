@@ -2,6 +2,20 @@
 
 Every release of the fleet's shared workflows. Each entry is generated from the conventional-commit history by the release PR; a caller pinned to the floating `v1` tag receives every entry under that major on merge.
 
+## [1.10.0](https://github.com/chrisgriffin/workflows/compare/v1.9.5...v1.10.0) (2026-12-06)
+
+### Features
+
+- **sweep:** target repos tell ops's sweep when a PR needs it ([682acfa](https://github.com/chrisgriffin/workflows/commit/682acfa8307a46696fe8185afe75bc513a7b0ec4)), closes [#59](https://github.com/chrisgriffin/workflows/issues/59)
+
+### Bug Fixes
+
+- **node-ci:** send the red-CI signal from a job that waits for ci ([185f0eb](https://github.com/chrisgriffin/workflows/commit/185f0ebeb7948a2240e10fdde9aac04721e2c711))
+
+### Documentation
+
+- **sweep:** describe the operator repo without naming it in public prose ([d596f9b](https://github.com/chrisgriffin/workflows/commit/d596f9b14faca8696eae6a7990e4371c25084d82))
+
 ## [1.9.5](https://github.com/chrisgriffin/workflows/compare/v1.9.4...v1.9.5) (2026-12-05)
 
 ### Bug Fixes

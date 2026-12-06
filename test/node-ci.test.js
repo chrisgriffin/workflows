@@ -67,11 +67,54 @@ describe("the inputs that replaced the per-repo tables", () => {
     for (const s of steps) expect(s.run || "").not.toMatch(/case "\$REPO"/)
   })
 
-  it("NODE_AUTH_TOKEN is the one declared secret, optional", () => {
+  it("NODE_AUTH_TOKEN and OPS_GH_TOKEN are the declared secrets, both optional", () => {
     expect(Object.keys(doc.on.workflow_call.secrets)).toEqual([
       "NODE_AUTH_TOKEN",
+      "OPS_GH_TOKEN",
     ])
-    expect(doc.on.workflow_call.secrets.NODE_AUTH_TOKEN.required).toBe(false)
+    for (const s of Object.values(doc.on.workflow_call.secrets))
+      expect(s.required).toBe(false)
+  })
+})
+
+// #59 — a red PR starts ops's red-CI sweep for that PR, so the sweep runs on
+// the event instead of a clock.
+describe("the red-CI signal (#59)", () => {
+  const job = doc.jobs["red-ci-signal"]
+  const step = job.steps.find(
+    s => s.name === "Start ops's red-CI sweep for this PR",
+  )
+
+  // A step inside `ci` ran while `ci`'s own check was still in progress, and
+  // the sweep drops a PR with a required check still running.
+  it("is its own job that waits for ci, never a step inside it", () => {
+    expect(job.needs).toBe("ci")
+    expect(steps.some(s => /sweep/i.test(s.name || ""))).toBe(false)
+  })
+
+  it("runs on a pull request whenever ci neither passed nor skipped, timeouts included", () => {
+    expect(job.if).toBe(
+      "always() && github.event_name == 'pull_request' && " +
+        "needs.ci.result != 'success' && needs.ci.result != 'skipped'",
+    )
+    expect(job.if).not.toMatch(/failure\(\)/)
+  })
+
+  it("asks for no Actions-token scope and has a time cap", () => {
+    expect(job.permissions).toEqual({})
+    expect(typeof job["timeout-minutes"]).toBe("number")
+  })
+
+  it("sends sweep-red-ci scoped to the PR, through the one dispatch action", () => {
+    expect(job.steps).toHaveLength(1)
+    expect(step.uses).toBe(
+      "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
+    )
+    expect(step.with).toEqual({
+      token: "${{ secrets.OPS_GH_TOKEN }}",
+      type: "sweep-red-ci",
+      pr: "${{ github.event.pull_request.number }}",
+    })
   })
 })
 

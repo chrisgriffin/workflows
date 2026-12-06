@@ -219,6 +219,8 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
       EVALUATOR_FIRE_TOKEN: "${{ inputs.evaluator-fire-token }}",
       AUTOFIX_FIRE_TOKEN: "${{ inputs.autofix-fire-token }}",
       TARGET_TOKEN: "${{ inputs.target-token }}",
+      // #59, ops#2996: the script starts ops's sweep for the PR's event.
+      OPS_TOKEN: "${{ inputs.ops-token }}",
     })
     expect(a.inputs["target-token"].required).toBe(false)
   })

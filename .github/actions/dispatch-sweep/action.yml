@@ -4,8 +4,10 @@
 # repo's develop, and _reusable-merge-sweep.yml runs it for a repo with no
 # Release PR. Scoped to the conflict sweep for the calling repo (#93, ops#2838):
 # a merge needs nothing else at once, a scoped run bills about a minute where a
-# full one bills about two, and the cron does the rest.
-name: Dispatch the conflict sweep
+# full one bills about two, and the cron does the rest. _reusable-node-ci.yml
+# sends `sweep-red-ci` for a PR whose CI failed (#59): `type` is any type the
+# sweep's one entry point takes (ops#2994), `pr` its PR scope.
+name: Dispatch the sweep
 description: Dispatch stale-grade-sweep.yml on chrisgriffin/ops at develop.
 
 inputs:
@@ -13,14 +15,24 @@ inputs:
     description: A token with actions:write on chrisgriffin/ops (OPS_GH_TOKEN, or TARGET_TOKEN in ops itself).
     required: false
     default: ""
+  type:
+    description: The sweep type ops's stale-grade-sweep.yml names (sweep-conflicts, sweep-red-ci, ...).
+    required: false
+    default: sweep-conflicts
+  pr:
+    description: The PR number to scope the sweep to. Empty scopes it to the repo.
+    required: false
+    default: ""
 
 runs:
   using: composite
   steps:
-    - name: Dispatch the conflict sweep on ops
+    - name: Dispatch the sweep on ops
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
+        SWEEP_TYPE: ${{ inputs.type }}
+        SWEEP_PR: ${{ inputs.pr }}
       run: |
         set -euo pipefail
         # No token: warn and go on (workflows#69). A repo outside the fleet
@@ -28,11 +40,12 @@ runs:
         # so it must not stop that repo's Release PR. The warning keeps a
         # fleet repo that lost its secret visible on the run.
         if [ -z "${GH_TOKEN:-}" ]; then
-          echo "::warning::The conflict sweep on chrisgriffin/ops was not started: OPS_GH_TOKEN is not set (TARGET_TOKEN in ops itself). A repo in the fleet adds the fine-grained PAT with actions:write on chrisgriffin/ops as a repository secret; any other repo can ignore this."
+          echo "::warning::The ${SWEEP_TYPE} sweep on chrisgriffin/ops was not started: OPS_GH_TOKEN is not set (TARGET_TOKEN in ops itself). A repo in the fleet adds the fine-grained PAT with actions:write on chrisgriffin/ops as a repository secret; any other repo can ignore this."
           exit 0
         fi
         gh workflow run stale-grade-sweep.yml \
           --repo chrisgriffin/ops \
           --ref develop \
-          -f sweep_type=sweep-conflicts \
-          -f sweep_repo="$GITHUB_REPOSITORY"
+          -f sweep_type="$SWEEP_TYPE" \
+          -f sweep_repo="$GITHUB_REPOSITORY" \
+          ${SWEEP_PR:+-f sweep_pr="$SWEEP_PR"}
