@@ -2,6 +2,14 @@
 
 Every release of the fleet's shared workflows. Each entry is generated from the conventional-commit history by the release PR; a caller pinned to the floating `v1` tag receives every entry under that major on merge.
 
+## [1.9.5](https://github.com/chrisgriffin/workflows/compare/v1.9.4...v1.9.5) (2026-12-05)
+
+### Bug Fixes
+
+- **node-ci:** Check docs/ no longer holds a repo to a wired pr-form ([318ca0d](https://github.com/chrisgriffin/workflows/commit/318ca0d76bf1f63c27af0ffe7d6d3525f984963c)), closes [#111](https://github.com/chrisgriffin/workflows/issues/111)
+- **node-ci:** let a caller keep the push-to-main run for PR-less jobs ([98b47e9](https://github.com/chrisgriffin/workflows/commit/98b47e97d70072096994ed56a2dfe43c178e6c4c))
+- **node-ci:** skip the push that lands a release on main ([879be64](https://github.com/chrisgriffin/workflows/commit/879be642ece3a1dfe090194aeffb07ea2dd37b92)), closes [#108](https://github.com/chrisgriffin/workflows/issues/108)
+
 ## [1.9.4](https://github.com/chrisgriffin/workflows/compare/v1.9.3...v1.9.4) (2026-12-05)
 
 ### Bug Fixes
