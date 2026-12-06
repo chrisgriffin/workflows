@@ -172,6 +172,12 @@ on:
           changing this, verify on a run whose log says the cache was MISSED;
           a `Cache hit` line means the install proved nothing.
         required: false
+      OPS_GH_TOKEN:
+        description: >-
+          Optional. A token with actions write on chrisgriffin/ops: when this
+          job fails on a pull request, it starts ops's red-CI sweep for that
+          PR (#59). Without it the job only warns.
+        required: false
 
 jobs:
   ci:
@@ -557,3 +563,14 @@ jobs:
       - name: Knip
         if: inputs.knip && steps.scope.outputs.docs_only != 'true'
         run: npx --yes knip@6.46.1
+
+      # #59: a red PR tells ops's sweep at once, which updates its branch,
+      # re-runs a red gate or hands the PR to Autofix, instead of waiting
+      # for a clock.
+      - name: Start ops's red-CI sweep for this PR
+        if: failure() && github.event_name == 'pull_request'
+        uses: chrisgriffin/workflows/.github/actions/dispatch-sweep@develop
+        with:
+          token: ${{ secrets.OPS_GH_TOKEN }}
+          type: sweep-red-ci
+          pr: ${{ github.event.pull_request.number }}

@@ -67,11 +67,35 @@ describe("the inputs that replaced the per-repo tables", () => {
     for (const s of steps) expect(s.run || "").not.toMatch(/case "\$REPO"/)
   })
 
-  it("NODE_AUTH_TOKEN is the one declared secret, optional", () => {
+  it("NODE_AUTH_TOKEN and OPS_GH_TOKEN are the declared secrets, both optional", () => {
     expect(Object.keys(doc.on.workflow_call.secrets)).toEqual([
       "NODE_AUTH_TOKEN",
+      "OPS_GH_TOKEN",
     ])
-    expect(doc.on.workflow_call.secrets.NODE_AUTH_TOKEN.required).toBe(false)
+    for (const s of Object.values(doc.on.workflow_call.secrets))
+      expect(s.required).toBe(false)
+  })
+})
+
+// #59 — a red PR starts ops's red-CI sweep for that PR, so the sweep runs on
+// the event instead of a clock.
+describe("the red-CI signal (#59)", () => {
+  const step = stepNamed("Start ops's red-CI sweep for this PR")
+
+  it("runs only when the job failed on a pull request, after every other step", () => {
+    expect(step.if).toBe("failure() && github.event_name == 'pull_request'")
+    expect(steps.at(-1)).toBe(step)
+  })
+
+  it("sends sweep-red-ci scoped to the PR, through the one dispatch action", () => {
+    expect(step.uses).toBe(
+      "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
+    )
+    expect(step.with).toEqual({
+      token: "${{ secrets.OPS_GH_TOKEN }}",
+      type: "sweep-red-ci",
+      pr: "${{ github.event.pull_request.number }}",
+    })
   })
 })
 

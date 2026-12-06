@@ -24,7 +24,8 @@ inputs:
   ops-token:
     description: >-
       A token with contents read on chrisgriffin/ops (OPS_GH_TOKEN, or
-      TARGET_TOKEN in ops itself), used only to check the gate script out.
+      TARGET_TOKEN in ops itself), used to check the gate script out, and
+      with actions write to start ops's sweep for the PR's event (#59).
     required: true
   target-token:
     description: >-
@@ -67,4 +68,6 @@ runs:
         EVALUATOR_FIRE_TOKEN: ${{ inputs.evaluator-fire-token }}
         AUTOFIX_FIRE_TOKEN: ${{ inputs.autofix-fire-token }}
         TARGET_TOKEN: ${{ inputs.target-token }}
+        # #59, ops#2996: the gate starts ops's sweep for this PR's event.
+        OPS_TOKEN: ${{ inputs.ops-token }}
       run: node .pr-loop-gate/pr-loop/gate.mjs

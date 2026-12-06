@@ -55,7 +55,8 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   to one version, so unused code fails the PR: set it in the PR that clears
   the repo's findings, with real entry points declared in its `knip.json`).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
-  `GITHUB_TOKEN`).
+  `GITHUB_TOKEN`) and `OPS_GH_TOKEN` (optional: when the job fails on a pull
+  request, it starts ops's red-CI sweep for that PR, #59).
 - The calling job grants `contents: read` and `packages: read`.
 
 ```yaml
@@ -87,7 +88,8 @@ check cancelled on a head
 
 - Inputs: none.
 - Secrets: `EVALUATOR_FIRE_TOKEN`, `AUTOFIX_FIRE_TOKEN`, `OPS_GH_TOKEN` (reads
-  the gate script out of chrisgriffin/ops; `TARGET_TOKEN` in ops itself),
+  the gate script out of chrisgriffin/ops, and the script starts ops's sweep
+  for the PR's event with it, #59; `TARGET_TOKEN` in ops itself),
   and, optionally, `TARGET_TOKEN`: a `cgio-agent` PAT the gate replies on
   inline finding threads and resolves them with (ops#1919). Without it the
   thread stays open. Never pass an owner's token there: the gate would not
@@ -302,10 +304,11 @@ jobs:
   chrisgriffin/ops at `develop` with `ops-token` and runs it; used by the
   Evaluator gate.
 - `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
-  on chrisgriffin/ops with `token`; used by the Release PR and merge sweep.
-  The dispatch is the conflict sweep scoped to the calling repo
-  (`sweep_type=sweep-conflicts`, `sweep_repo=$GITHUB_REPOSITORY`); the cron
-  and later unscoped runs do the rest.
+  on chrisgriffin/ops with `token`; used by the Release PR and merge sweep
+  (the conflict sweep, `type`'s default) and by node-ci on a red PR
+  (`sweep-red-ci`, with `pr`). The dispatch is scoped to the calling repo
+  (`sweep_type=$type`, `sweep_repo=$GITHUB_REPOSITORY`, `sweep_pr=$pr` when
+  given).
   With no `token` it warns that the sweep was not started and exits 0, so a
   caller outside the fleet still gets its release PR (#69).
 
