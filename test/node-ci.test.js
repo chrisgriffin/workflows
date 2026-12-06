@@ -417,7 +417,6 @@ describe("the Budget CLAUDE.md step", () => {
 describe("the Check docs/ step", () => {
   const step = stepNamed("Check docs/")
   const MANIFEST = JSON.parse(step.run.match(/^\s*const MANIFEST = (.*)$/m)[1])
-  const WIRE = MANIFEST["pr-form"].wire
 
   const write = (dir, rel, text) => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true })
@@ -441,13 +440,6 @@ describe("the Check docs/ step", () => {
     )
     return `${t.title}\n\n${blocks.join("\n\n")}\n`
   }
-  const wired = JSON.stringify({
-    hooks: {
-      PreToolUse: [
-        { matcher: "Bash", hooks: [{ type: "command", command: WIRE }] },
-      ],
-    },
-  })
   const ADR = `---
 status: proposed
 date: 2026-09-22
@@ -473,11 +465,10 @@ So.
     expect(step.env.EVENT).toBe("${{ github.event_name }}")
   })
 
-  it("the manifest names the five templates a caller may owe, each with its path, title and blocks", () => {
+  it("the manifest names the four templates a caller may owe, each with its path, title and blocks, and no wired hook (ops#2986)", () => {
     expect(Object.keys(MANIFEST).sort()).toEqual([
       "adr-index",
       "architecture",
-      "pr-form",
       "releasing",
       "testing",
     ])
@@ -491,9 +482,6 @@ So.
         if (b[0] === "fleet") expect(b[2]).toMatch(/^[0-9a-f]{64}$/)
       }
     }
-    expect(WIRE).toMatch(
-      /gh api "repos\/chrisgriffin\/ops\/contents\/plugins\/harness\/hooks\/pr-form\.mjs\?ref=develop"/,
-    )
   })
 
   it("rejects a docs_owed entry that is not a fleet template", () => {
@@ -566,23 +554,6 @@ So.
       "testing",
       "docs/testing.md",
       /an unsorted block/,
-    ],
-    [
-      "the hook not wired in settings",
-      { ".claude/settings.json": JSON.stringify({ hooks: {} }) },
-      "pr-form",
-      ".claude/settings.json",
-      /does not run ops's plugins\/harness\/hooks\/pr-form\.mjs from develop/,
-    ],
-    [
-      "a vendored hook copy still present",
-      {
-        ".claude/settings.json": wired,
-        ".claude/hooks/pr-form.mjs": "// the old copy\n",
-      },
-      "pr-form",
-      ".claude/hooks/pr-form.mjs",
-      /vendored copy/,
     ],
     [
       "a dated file under docs/",
@@ -680,15 +651,13 @@ So.
     },
   )
 
-  it("passes a filled templated doc, a wired hook and a well-formed ADR", () => {
+  it("passes a filled templated doc and a well-formed ADR", () => {
     const r = check(
       tree({
         "docs/testing.md": templated("testing"),
-        ".claude/settings.json": wired,
         "docs/adr/ADR-001-do-it.md": ADR,
         "docs/design.md": "# Design\n\nIt is.\n\n```sh\n# a comment\n```\n",
       }),
-      "pr-form",
     )
     // `testing` is not owed here, so its fleet block's words are not held
     // to the template's hash; everything else above is checked and passes.

@@ -68,7 +68,7 @@ jobs:
     with:
       run: npm run verify
       claude_md_budget: "8500"
-      docs_owed: adr-index architecture releasing testing pr-form
+      docs_owed: adr-index architecture releasing testing
       docs_only_paths: docs/** .claude/** .github/CODEOWNERS
 ```
 
