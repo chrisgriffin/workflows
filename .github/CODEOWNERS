@@ -1,1 +1,23 @@
-* @chrisgriffin
+# What needs the owner's review here: the files that grade a PR or decide a
+# merge, and the ones that guard secrets and what an agent may run. GitHub
+# requests the owner's review on a PR that touches one of them, and the
+# operator's merge lane leaves that PR for the owner. Every other passing PR
+# merges itself: CI bodies, sweeps, tests and docs included. A file that
+# starts grading a PR or deciding a merge is added here in the same PR.
+# `test/codeowners.test.js` pins the file's shape.
+#
+# GitHub reads this file from the PR's BASE branch; `GET
+# /repos/chrisgriffin/workflows/codeowners/errors` must stay empty.
+
+# The PR loop gate: the body that sets the required `Evaluator` status, the
+# action it runs, and this repo's own stub that calls it.
+/.github/workflows/_reusable-evaluator-gate.yml @chrisgriffin
+/.github/actions/pr-loop-gate/ @chrisgriffin
+/.github/workflows/evaluator-gate.yml @chrisgriffin
+
+# The release body posts the required `Evaluator` status on release PRs.
+/.github/workflows/_reusable-release-pr.yml @chrisgriffin
+
+# This repo's agent permissions, and this file.
+/.claude/settings.json @chrisgriffin
+/.github/CODEOWNERS @chrisgriffin
