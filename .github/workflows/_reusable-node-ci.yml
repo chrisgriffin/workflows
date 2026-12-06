@@ -69,7 +69,8 @@ on:
         type: string
       skip_draft:
         description: >-
-          Skip on a draft PR (a push always runs). Matches what most target
+          Skip on a draft PR (a push still runs, except the push to main
+          that `skip_main_push` skips). Matches what most target
           gates already did with a job-level `if:`.
 
 
@@ -89,6 +90,18 @@ on:
           think about trigger types. The default stays true because running the
           full gate on every draft push is real billed time, and #450 exists
           because Actions spend got out of hand.
+        required: false
+        type: boolean
+        default: true
+      skip_main_push:
+        description: >-
+          Skip a push to main (#108): it lands a release whose tree the
+          release PR's own run just passed, so running it again only costs
+          minutes and one more chance at a flaky red. Pass
+          `skip_main_push: false` on a job the caller runs only off a pull
+          request (a Node version matrix gated on
+          `github.event_name != 'pull_request'`, say): the release PR never
+          ran it, so the push to main is the one place it runs.
         required: false
         type: boolean
         default: true
@@ -178,11 +191,19 @@ jobs:
     # satisfies a required check (probe: tmp/callee-skip-probe, dee7dff).
     # Every caller stub lists ready_for_review (checked on develop,
     # 2026-10-09), which this relies on.
+    #
+    # A push to main is skipped the same way (Chris, 2026-12-05; #108): it
+    # lands a tree the release PR's own run just passed, so running it again
+    # only cost minutes and one more chance at a flaky red. Not for a job the
+    # caller runs only off a pull request: the release PR never ran that one,
+    # so its caller passes `skip_main_push: false` and it still runs here.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.draft == false ||
-      (inputs.skip_draft != true &&
-       github.event.pull_request.head.ref != 'release/next')
+      !(inputs.skip_main_push == true &&
+        github.event_name == 'push' && github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.draft == false ||
+       (inputs.skip_draft != true &&
+        github.event.pull_request.head.ref != 'release/next'))
     runs-on: ubuntu-latest
     # This job runs CALLER-SUPPLIED shell (`run: ${{ inputs.run }}`). Without
     # a permissions block the ceiling is the calling repo's default token —

@@ -122,6 +122,22 @@ describe("the ci job's guard", () => {
     expect(guard).not.toContain("github.event.action == 'synchronize'")
   })
 
+  // #108: a push to main lands a tree the release PR's run already passed,
+  // unless the caller says this job never ran on that PR.
+  it("skips a push to main unless the caller passes skip_main_push: false", () => {
+    expect(guard.replace(/\s+/g, " ")).toContain(
+      "!(inputs.skip_main_push == true && github.event_name == 'push' && github.ref == 'refs/heads/main') &&",
+    )
+  })
+
+  it("skip_main_push is an optional boolean input that defaults to true", () => {
+    expect(doc.on.workflow_call.inputs.skip_main_push).toMatchObject({
+      required: false,
+      type: "boolean",
+      default: true,
+    })
+  })
+
   it("keeps the draft skip it already had", () => {
     expect(guard).toContain("inputs.skip_draft != true")
   })
