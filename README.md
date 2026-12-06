@@ -55,8 +55,11 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   to one version, so unused code fails the PR: set it in the PR that clears
   the repo's findings, with real entry points declared in its `knip.json`).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
-  `GITHUB_TOKEN`) and `OPS_GH_TOKEN` (optional: when the job fails on a pull
-  request, it starts ops's red-CI sweep for that PR, #59).
+  `GITHUB_TOKEN`) and `OPS_GH_TOKEN` (optional: when the `ci` job fails or
+  times out on a pull request, a second job, `red-ci-signal`, starts ops's
+  red-CI sweep for that PR once `ci` has completed, #59; it reports as
+  `<caller job> / red-ci-signal`, skipped on a green run, and no ruleset
+  requires it).
 - The calling job grants `contents: read` and `packages: read`.
 
 ```yaml

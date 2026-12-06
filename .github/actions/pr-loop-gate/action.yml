@@ -46,7 +46,7 @@ runs:
         OPS_TOKEN: ${{ inputs.ops-token }}
       run: |
         if [ -z "${OPS_TOKEN:-}" ]; then
-          echo "::error::OPS_GH_TOKEN is not set on this repo, so the gate cannot read its script out of chrisgriffin/ops. Add a token with contents read on that repo as a repository secret."
+          echo "::error::OPS_GH_TOKEN is not set on this repo, so the gate cannot read its script out of chrisgriffin/ops. Add a token with contents read and actions write on that repo as a repository secret: the gate reads its script with it and starts ops's sweep for the PR's event (#59)."
           exit 1
         fi
     # No `actions/checkout` of the CALLER: the gate reads the event payload

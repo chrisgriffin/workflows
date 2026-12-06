@@ -1,6 +1,6 @@
 # Plan
 
-Generalize `dispatch-sweep`, pass `OPS_TOKEN` in `pr-loop-gate`, add the red-CI step to node-ci.
+Generalize `dispatch-sweep`, pass `OPS_TOKEN` in `pr-loop-gate`, add the red-CI signal to node-ci as a `red-ci-signal` job that `needs: ci`.
 
 ## Surfaces touched
 

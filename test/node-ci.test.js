@@ -80,14 +80,33 @@ describe("the inputs that replaced the per-repo tables", () => {
 // #59 — a red PR starts ops's red-CI sweep for that PR, so the sweep runs on
 // the event instead of a clock.
 describe("the red-CI signal (#59)", () => {
-  const step = stepNamed("Start ops's red-CI sweep for this PR")
+  const job = doc.jobs["red-ci-signal"]
+  const step = job.steps.find(
+    s => s.name === "Start ops's red-CI sweep for this PR",
+  )
 
-  it("runs only when the job failed on a pull request, after every other step", () => {
-    expect(step.if).toBe("failure() && github.event_name == 'pull_request'")
-    expect(steps.at(-1)).toBe(step)
+  // A step inside `ci` ran while `ci`'s own check was still in progress, and
+  // the sweep drops a PR with a required check still running.
+  it("is its own job that waits for ci, never a step inside it", () => {
+    expect(job.needs).toBe("ci")
+    expect(steps.some(s => /sweep/i.test(s.name || ""))).toBe(false)
+  })
+
+  it("runs on a pull request whenever ci neither passed nor skipped, timeouts included", () => {
+    expect(job.if).toBe(
+      "always() && github.event_name == 'pull_request' && " +
+        "needs.ci.result != 'success' && needs.ci.result != 'skipped'",
+    )
+    expect(job.if).not.toMatch(/failure\(\)/)
+  })
+
+  it("asks for no Actions-token scope and has a time cap", () => {
+    expect(job.permissions).toEqual({})
+    expect(typeof job["timeout-minutes"]).toBe("number")
   })
 
   it("sends sweep-red-ci scoped to the PR, through the one dispatch action", () => {
+    expect(job.steps).toHaveLength(1)
     expect(step.uses).toBe(
       "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
     )

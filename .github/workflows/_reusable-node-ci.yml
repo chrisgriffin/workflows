@@ -564,11 +564,35 @@ jobs:
         if: inputs.knip && steps.scope.outputs.docs_only != 'true'
         run: npx --yes knip@6.46.1
 
-      # #59: a red PR tells ops's sweep at once, which updates its branch,
-      # re-runs a red gate or hands the PR to Autofix, instead of waiting
-      # for a clock.
+  # #59: a red PR tells ops's sweep at once, which hands it to Autofix,
+  # instead of waiting for a clock. A scoped run does not update the branch
+  # or re-run a red gate: those wait for an unscoped run.
+  #
+  # Its own job, `needs: ci`, never a step inside `ci`: a step runs while
+  # `ci`'s own check run is still in progress, and the sweep drops a PR with
+  # any required check still running, so the signal would always be lost.
+  # `always()` with a result that is neither `success` nor `skipped` covers a
+  # failed job and one cancelled by `timeout-minutes`, which a `failure()`
+  # step never sees (the sweep counts `timed_out` as red). A run cancelled
+  # by a newer push sends one too; the sweep then finds the new head still
+  # running and waits. Skipped (a draft, a green run) it bills nothing, and
+  # no ruleset requires its check.
+  #
+  # It cannot see a sibling job in the same caller: a caller with several
+  # required jobs whose slower one is still running gets the cron's pass
+  # for that PR, since reading the head's check runs needs `checks: read`,
+  # a scope no caller grants.
+  red-ci-signal:
+    needs: ci
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      needs.ci.result != 'success' && needs.ci.result != 'skipped'
+    runs-on: ubuntu-latest
+    # The dispatch uses OPS_GH_TOKEN, never the Actions token.
+    permissions: {}
+    timeout-minutes: 5
+    steps:
       - name: Start ops's red-CI sweep for this PR
-        if: failure() && github.event_name == 'pull_request'
         uses: chrisgriffin/workflows/.github/actions/dispatch-sweep@develop
         with:
           token: ${{ secrets.OPS_GH_TOKEN }}
