@@ -243,6 +243,15 @@ What.
 So.
 `
 
+  // #124: callers follow `develop`, so a fixed block that names a tag is
+  // wrong in every repo that carries it.
+  it("no template pins the shared workflows to a tag", () => {
+    for (const name of ["adr-index", "architecture", "releasing", "testing"])
+      expect(
+        readFileSync(join(ACTION, "templates", `${name}.md`), "utf8"),
+      ).not.toMatch(/\bv1\b|pinned at/)
+  })
+
   it("the manifest names the four templates a caller may owe, each with its path, title and blocks, and no wired hook (ops#2986)", () => {
     expect(Object.keys(MANIFEST).sort()).toEqual([
       "adr-index",
