@@ -79,4 +79,18 @@ runs:
         # #59, ops#2996: the gate starts ops's sweep for this PR's event.
         OPS_TOKEN: ${{ inputs.ops-token }}
         GATE_PRS: ${{ inputs.prs }}
+        # chrisgriffin/ops#3095: the gate counts its GitHub requests here.
+        GITHUB_USAGE_FILE: ${{ runner.temp }}/github-usage.jsonl
       run: node .pr-loop-gate/pr-loop/gate.mjs
+    # chrisgriffin/ops#3095: the gate's GitHub requests and the limit left,
+    # last in its log, pass or fail. A checkout that failed, or an ops
+    # develop without the counter, has nothing to print.
+    - name: GitHub usage
+      if: always()
+      shell: bash
+      env:
+        GITHUB_USAGE_FILE: ${{ runner.temp }}/github-usage.jsonl
+      run: |
+        if [ -f .pr-loop-gate/fleet/github-usage.mjs ]; then
+          node .pr-loop-gate/fleet/github-usage.mjs report
+        fi
