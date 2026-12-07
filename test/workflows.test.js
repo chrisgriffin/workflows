@@ -4,9 +4,8 @@
  * Every `_reusable-*.yml` here is a `workflow_call` body some repo's thin
  * stub calls (chrisgriffin/ops#439; moved here in ops#1683 so a public repo
  * can call it). Pinned here: each body's interface, the shape of the PR loop
- * gate, that no workflow or action here dispatches a sweep by type (the gate
- * script, run out of the operator, still starts ops's sweep for a PR's
- * event), this repo's own stubs, and the rules every
+ * gate, that no workflow or action here dispatches a sweep by type, this
+ * repo's own stubs, and the rules every
  * file in `.github/` follows (a timeout on every job, a full commit SHA on
  * every GitHub-owned action). What a body's shell does is pinned beside it in
  * the other suites.
@@ -613,8 +612,8 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
 
 // No caller is on `v1`, so no workflow or action here dispatches one of the
 // operator's sweeps by type: the `dispatch-sweep` action is gone. The gate
-// script `pr-loop-gate` runs out of the operator still starts ops's sweep
-// for a PR's event (#59), which is why its `ops-token` keeps actions write.
+// script `pr-loop-gate` runs out of the operator hands the PRs it gates to
+// ops's reconciler and nothing else; its `ops-token` checks that script out.
 // The scan reads what the spec's Runnable line greps: every file under
 // `.github/`, actions included, and the README.
 describe("no sweep dispatch", () => {
