@@ -649,10 +649,26 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
       OPS_TOKEN: "${{ inputs.ops-token }}",
       // The PRs the body resolved; no caller is on a body that sends none.
       GATE_PRS: "${{ inputs.prs }}",
+      // chrisgriffin/ops#3095: where it counts its GitHub requests.
+      GITHUB_USAGE_FILE: "${{ runner.temp }}/github-usage.jsonl",
     })
     expect(a.inputs["target-token"].required).toBe(false)
     expect(a.inputs.prs.required).toBe(true)
     expect(a.inputs.prs.default).toBeUndefined()
+  })
+
+  // chrisgriffin/ops#3095: the gate's log ends with its GitHub requests and
+  // the limit left, pass or fail, read from the file the gate counted into.
+  it("ends with the gate's GitHub usage, whatever the gate did (ops#3095)", () => {
+    const last = steps.at(-1)
+    expect(last.if).toBe("always()")
+    expect(last.env).toEqual({
+      GITHUB_USAGE_FILE: "${{ runner.temp }}/github-usage.jsonl",
+    })
+    expect(last.run).toContain(
+      "node .pr-loop-gate/fleet/github-usage.mjs report",
+    )
+    expect(last.run).toContain("[ -f .pr-loop-gate/fleet/github-usage.mjs ]")
   })
 })
 
