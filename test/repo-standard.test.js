@@ -13,6 +13,7 @@ const {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } = require("fs")
 const { execFileSync, spawnSync } = require("child_process")
@@ -123,7 +124,9 @@ describe("check-rules.mjs", () => {
   it("skips, green and saying so, when the caller names no paths", () => {
     const r = run("", { "notes/a.md": stated })
     expect(r.code).toBe(0)
-    expect(r.out).toMatch(/No rules_scan passed/)
+    expect(r.out).toMatch(
+      /No rules_scan passed; CLAUDE.md is held to the rules only if it is budgeted/,
+    )
   })
 
   it("passes docs that only point at a rule's home", () => {
@@ -155,8 +158,47 @@ describe("check-rules.mjs", () => {
   })
 
   it("lets a rule's home state it, when the home is scanned too", () => {
-    const r = run(dirname(rule.home), { [rule.home]: home })
+    const r = run(rule.home, { [rule.home]: home })
     expect(r.code).toBe(0)
+  })
+
+  it("fails a home deleted or moved out of a scanned path, and not one outside every scanned path", () => {
+    // Scanning the home's directory with the home gone: every rule homed
+    // there has lost its one statement.
+    const gone = run(dirname(rule.home), { "shared/agents/other.md": "x" })
+    expect(gone.code).toBe(1)
+    expect(gone.out).toContain(
+      `::error file=${rule.home}::is gone, and it is the home of "${rule.name}"`,
+    )
+    // A caller that scans only its own notes has no copy of the homes.
+    expect(run("notes", { "notes/a.md": "x" }).code).toBe(0)
+  })
+
+  it("matches the home's heading as a whole line, not a substring", () => {
+    for (const heading of [
+      `### ${rule.section}`,
+      `## ${rule.section} and more`,
+    ]) {
+      const r = run(rule.home, {
+        [rule.home]: `# Home\n\n${heading}\n\n${stated}\n`,
+      })
+      expect(r.code).toBe(1)
+      expect(r.out).toContain(`has no "## ${rule.section}" line`)
+    }
+  })
+
+  it("skips a link in a scanned directory, dangling or looping, and still reports the rest", () => {
+    const dir = tmp("rules-scan-links-")
+    mkdirSync(join(dir, "notes"))
+    writeFileSync(join(dir, "notes", "a.md"), stated)
+    symlinkSync("gone.md", join(dir, "notes", "dangling.md"))
+    symlinkSync(".", join(dir, "notes", "loop"))
+    const r = node("check-rules.mjs", dir, { PATHS: "notes" })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("skipped notes/dangling.md: a link, not followed")
+    expect(r.out).toContain("skipped notes/loop: a link, not followed")
+    expect(r.out).toContain("::error file=notes/a.md::")
+    expect(r.out).not.toMatch(/ENOENT|ENAMETOOLONG|at walk/)
   })
 
   it("fails a home in the checkout that lost its section or its rule", () => {

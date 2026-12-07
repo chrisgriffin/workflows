@@ -11,7 +11,9 @@
 # import nothing but Node's built-ins, and the caller's Node version is set
 # up after them.
 name: Repo standard
-description: Budget CLAUDE.md and hold docs/ to the fleet's templates.
+description: >-
+  Budget CLAUDE.md, hold docs/ to the fleet's templates, and scan the paths a
+  caller names for a rule restated outside its home.
 
 inputs:
   claude-md-budget:
@@ -29,8 +31,8 @@ inputs:
     description: >-
       Space-separated paths (files, or directories scanned for `*.md`) held
       to rules.json: none may restate a rule outside its home, and a home in
-      this checkout must state its rule. Empty scans nothing more;
-      CLAUDE.md is held to the rules with its budget.
+      this checkout must state its rule. Empty scans nothing; CLAUDE.md is
+      then held to the rules only when claude-md-budget is set.
     required: false
     default: ""
 
