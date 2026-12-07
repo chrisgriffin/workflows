@@ -1,8 +1,9 @@
 /**
  * @jest-environment node
  *
- * `.github/actions/repo-standard` — the CLAUDE.md budget (ops#1045, ops#1286)
- * and the docs/ standard (ops#1074, ops#1088) every caller of
+ * `.github/actions/repo-standard` — the CLAUDE.md budget (ops#1045, ops#1286),
+ * the docs/ standard (ops#1074, ops#1088) and the restated-rules scan (#129)
+ * every caller of
  * _reusable-node-ci.yml runs, and the sync that lays the fleet doc templates.
  * Each script runs here as the action runs it, `node <file>` in a checkout
  * built in tmp, so what is asserted is what it does.
@@ -63,6 +64,9 @@ describe("the action", () => {
     expect(stepNamed("Check docs/").run).toBe(
       'node "$GITHUB_ACTION_PATH/check-docs.mjs"',
     )
+    expect(stepNamed("Check restated rules").run).toBe(
+      'node "$GITHUB_ACTION_PATH/check-rules.mjs"',
+    )
   })
 
   it("passes the caller's inputs and event as env, never into the shell", () => {
@@ -72,6 +76,9 @@ describe("the action", () => {
     expect(stepNamed("Check docs/").env).toEqual({
       EVENT: "${{ github.event_name }}",
       OWED: "${{ inputs.docs-owed }}",
+    })
+    expect(stepNamed("Check restated rules").env).toEqual({
+      PATHS: "${{ inputs.rules-scan }}",
     })
     for (const s of action.runs.steps) expect(s.run).not.toMatch(/\$\{\{/)
   })
@@ -83,6 +90,99 @@ describe("the action", () => {
       expect(r.home).toMatch(/^shared\/agents\/[a-z-]+\.md$/)
       expect(() => new RegExp(r.pattern, r.flags)).not.toThrow()
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// #129 — every rule is stated once, in its home; a doc the caller names may
+// only point at it. Rules here are rules.json's own, so a fixture states one
+// by its real pattern.
+// ---------------------------------------------------------------------------
+describe("check-rules.mjs", () => {
+  const RULES = JSON.parse(readFileSync(join(ACTION, "rules.json"), "utf8"))
+  // A rule whose pattern opens with plain words, so a fixture states it
+  // verbatim, and whose home doc is the home of no other rule, so a fixture
+  // home need state only this one.
+  const rule = RULES.find(r => r.home === "shared/agents/ai-tells.md")
+  const stated = "Avoid Rhythm triplets."
+
+  function run(paths, files = {}) {
+    const dir = tmp("rules-scan-")
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true })
+      writeFileSync(join(dir, f), text)
+    }
+    return node("check-rules.mjs", dir, { PATHS: paths })
+  }
+  const home = `# Home\n\n## ${rule.section}\n\n${stated}\n`
+
+  it("the fixtures' rule is its home's only rule", () => {
+    expect(RULES.filter(r => r.home === rule.home)).toEqual([rule])
+  })
+
+  it("skips, green and saying so, when the caller names no paths", () => {
+    const r = run("", { "notes/a.md": stated })
+    expect(r.code).toBe(0)
+    expect(r.out).toMatch(/No rules_scan passed/)
+  })
+
+  it("passes docs that only point at a rule's home", () => {
+    const r = run("notes", {
+      [rule.home]: home,
+      "notes/a.md": `See ${rule.home}.`,
+    })
+    expect(r.code).toBe(0)
+    expect(r.out).toMatch(/restate none of the/)
+  })
+
+  it("fails a scanned doc that restates a rule, naming the file and the home", () => {
+    const r = run("notes", { "notes/deep/a.md": `Keep in mind: ${stated}` })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("::error file=notes/deep/a.md::")
+    expect(r.out).toContain(`restates "${rule.name}"`)
+    expect(r.out).toContain(rule.home)
+  })
+
+  it("matches a restatement that wraps across lines", () => {
+    const wrapped = stated.replace("Rhythm ", "Rhythm\n")
+    expect(wrapped).not.toBe(stated)
+    expect(run("a.md", { "a.md": wrapped }).code).toBe(1)
+  })
+
+  it("scans a named file as well as a directory, and only *.md under a directory", () => {
+    expect(run("CLAUDE.md", { "CLAUDE.md": stated }).code).toBe(1)
+    expect(run("notes", { "notes/a.txt": stated }).code).toBe(0)
+  })
+
+  it("lets a rule's home state it, when the home is scanned too", () => {
+    const r = run(dirname(rule.home), { [rule.home]: home })
+    expect(r.code).toBe(0)
+  })
+
+  it("fails a home in the checkout that lost its section or its rule", () => {
+    const noSection = run("notes", {
+      [rule.home]: `# Home\n\n${stated}\n`,
+      "notes/a.md": "x",
+    })
+    expect(noSection.code).toBe(1)
+    expect(noSection.out).toContain(`has no "## ${rule.section}"`)
+    const noRule = run("notes", {
+      [rule.home]: `# Home\n\n## ${rule.section}\n\nNothing here.\n`,
+      "notes/a.md": "x",
+    })
+    expect(noRule.code).toBe(1)
+    expect(noRule.out).toContain(`no longer states "${rule.name}"`)
+  })
+
+  it("fails a named path that is not in the checkout", () => {
+    const r = run("notes gone", { "notes/a.md": "x" })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("rules_scan names gone")
+  })
+
+  it("reports every failure in one run", () => {
+    const r = run("a.md b.md", { "a.md": stated, "b.md": stated })
+    expect(r.out.match(/::error /g)).toHaveLength(2)
   })
 })
 

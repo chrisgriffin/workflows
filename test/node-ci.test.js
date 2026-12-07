@@ -2,7 +2,8 @@
  * @jest-environment node
  *
  * `_reusable-node-ci.yml` — every target's CI gate. Its per-repo parts are
- * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`, `knip`). The
+ * inputs (`claude_md_budget`, `docs_owed`, `rules_scan`, `docs_only_paths`,
+ * `knip`). The
  * scope step (docs-only or the full gate, ops#976) is shell that decides
  * something, and runs here as the runner would run it, against trees built
  * in tmp; the CLAUDE.md budget and the docs/ standard are the repo-standard
@@ -52,7 +53,7 @@ function sh(step, cwd, env) {
 describe("the inputs that replaced the per-repo tables", () => {
   const inputs = doc.on.workflow_call.inputs
 
-  test.each(["claude_md_budget", "docs_owed", "docs_only_paths"])(
+  test.each(["claude_md_budget", "docs_owed", "rules_scan", "docs_only_paths"])(
     "%s is an optional string input whose empty default skips its check",
     name => {
       expect(inputs[name]).toMatchObject({
@@ -305,18 +306,19 @@ describe("the scope step (ops#976)", () => {
 
 // ops#1045, ops#1074 — the CLAUDE.md budget and the docs/ standard are the
 // repo-standard composite action's files; test/repo-standard.test.js runs
-// them. Pinned here: this body calls it with the caller's two inputs, and
+// them. Pinned here: this body calls it with the caller's three inputs, and
 // pastes none of its rules, templates or checks.
 describe("the repo-standard step", () => {
   const step = steps.find(s => (s.uses || "").includes("repo-standard"))
 
-  it("calls the action at develop with the caller's budget and owed docs", () => {
+  it("calls the action at develop with the caller's budget, owed docs and rules scan", () => {
     expect(step.uses).toBe(
       "chrisgriffin/workflows/.github/actions/repo-standard@develop",
     )
     expect(step.with).toEqual({
       "claude-md-budget": "${{ inputs.claude_md_budget }}",
       "docs-owed": "${{ inputs.docs_owed }}",
+      "rules-scan": "${{ inputs.rules_scan }}",
     })
   })
 

@@ -101,7 +101,7 @@
   {
     "name": "a Slack reference links what the run read",
     "home": "shared/agents/readme.md",
-    "section": "Channels (Slack: delivery + one DM inbox)",
+    "section": "Channels",
     "pattern": "[Ll]ink what you read|never a bare `#N`|named without a link|named as a link from memory"
   },
   {

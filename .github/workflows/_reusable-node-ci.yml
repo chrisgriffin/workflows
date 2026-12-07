@@ -136,6 +136,15 @@ on:
         required: false
         type: string
         default: ""
+      rules_scan:
+        description: >-
+          Space-separated paths (files, or directories scanned for `*.md`)
+          the `Check restated rules` step holds to the fleet's rules: none
+          may restate a rule outside its home doc. Empty (the default) scans
+          nothing more than CLAUDE.md, which `claude_md_budget` covers.
+        required: false
+        type: string
+        default: ""
       docs_only_paths:
         description: >-
           Space-separated git pathspec globs (`docs/** README.md`) that a PR
@@ -280,6 +289,7 @@ jobs:
         with:
           claude-md-budget: ${{ inputs.claude_md_budget }}
           docs-owed: ${{ inputs.docs_owed }}
+          rules-scan: ${{ inputs.rules_scan }}
 
       # Docs-only = a PR whose every changed path matches one of the caller's
       # `docs_only_paths` globs. Git does the matching (`docs/**` nested,

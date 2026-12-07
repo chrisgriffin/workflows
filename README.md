@@ -67,7 +67,9 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   a push to `main` skips, since the release PR's run already passed that
   tree; pass `false` on a job the stub runs only off a pull request, such as
   a Node version matrix, or it never runs at all), `claude_md_budget` (empty:
-  not budgeted), `docs_owed` (empty: no templated doc owed), `docs_only_paths`
+  not budgeted), `docs_owed` (empty: no templated doc owed), `rules_scan` (empty: only
+  CLAUDE.md is held to the fleet's rules; paths name more docs, none of which
+  may restate a rule outside its home), `docs_only_paths`
   (empty: every PR runs the full chain), `knip` (`false`; `true` runs Knip, pinned
   to one version, so unused code fails the PR: set it in the PR that clears
   the repo's findings, with real entry points declared in its `knip.json`).
