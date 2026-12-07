@@ -466,10 +466,23 @@ exit ${runExit}
   })
 })
 
-// This repo's stub is the shape every caller's generated stub takes: the
-// five events, and the ceiling both jobs need.
-describe("evaluator-gate.yml — this repo's stub", () => {
+// This repo's stub is the bytes every caller's generated stub carries (README
+// § The stubs every caller carries): the five events, and the ceiling both
+// jobs need. Only two lines are a repo's own.
+describe("evaluator-gate.yml — the stub every caller carries", () => {
   const stub = load("evaluator-gate.yml")
+  const text = read("evaluator-gate.yml")
+  // What the operator's registry does to these bytes for one caller.
+  const render = (ci, target) =>
+    text
+      .replace(
+        "    workflows: [build]\n",
+        `    workflows: [${ci.join(", ")}]\n`,
+      )
+      .replace(
+        /( {6}OPS_GH_TOKEN: .*\n)$/,
+        target ? `$1      TARGET_TOKEN: \${{ secrets.${target} }}\n` : "$1",
+      )
 
   it("listens on the five events and no other, with no loop comment edit", () => {
     expect(stub.on).toEqual({
@@ -480,6 +493,7 @@ describe("evaluator-gate.yml — this repo's stub", () => {
           "ready_for_review",
           "converted_to_draft",
           "synchronize",
+          "edited",
         ],
       },
       workflow_dispatch: {
@@ -499,6 +513,37 @@ describe("evaluator-gate.yml — this repo's stub", () => {
 
   it("names this repo's CI workflow as the finished run", () => {
     expect(load("build-check.yml").name).toBe("build")
+  })
+
+  it("holds its two caller lines where the registry writes them", () => {
+    expect(text.match(/^ {4}workflows: \[build\]\n/gm)).toHaveLength(1)
+    expect(
+      text.endsWith("      OPS_GH_TOKEN: ${{ secrets.OPS_GH_TOKEN }}\n"),
+    ).toBe(true)
+    expect(render(["build"], null)).toBe(text)
+  })
+
+  it("a caller's copy differs only in its CI names and its TARGET_TOKEN line", () => {
+    const copy = yaml.load(
+      render(["Build Check", "Storybook Check"], "RELEASE_PR_TOKEN"),
+    )
+    expect(copy.on.workflow_run.workflows).toEqual([
+      "Build Check",
+      "Storybook Check",
+    ])
+    expect(copy.jobs.evaluator.secrets).toEqual({
+      ...stub.jobs.evaluator.secrets,
+      TARGET_TOKEN: "${{ secrets.RELEASE_PR_TOKEN }}",
+    })
+    expect({
+      ...copy,
+      on: { ...copy.on, workflow_run: null },
+      jobs: null,
+    }).toEqual({
+      ...stub,
+      on: { ...stub.on, workflow_run: null },
+      jobs: null,
+    })
   })
 
   it("grants the union of the body's two jobs", () => {
