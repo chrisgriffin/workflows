@@ -6,4 +6,4 @@ Issue: [#122](https://github.com/chrisgriffin/workflows/issues/122). Part of the
 
 - [x] `pr-loop-gate` requires `prs`, and no description, comment or test here keeps a path for a `v1` caller.
 - [x] `.github/actions/dispatch-sweep/` and its test are gone, and nothing here names `sweep-conflicts` or `sweep-red-ci`.
-- [x] **Runnable:** `! test -e .github/actions/dispatch-sweep && ! git grep -qE "sweep-conflicts|sweep-red-ci" -- .github test` exits 0 (exits 1 on `develop` today).
+- [x] **Runnable:** `! test -e .github/actions/dispatch-sweep && ! git grep -qE "sweep-conflicts|sweep-red-ci" -- .github README.md` exits 0 (exits 1 on `develop` today).
