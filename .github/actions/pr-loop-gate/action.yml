@@ -23,14 +23,17 @@ inputs:
     default: ""
   ops-token:
     description: >-
-      A token with contents read on chrisgriffin/ops (OPS_GH_TOKEN, or
+      A token with contents read on chrisgriffin/ops (the loop App's, which
+      the body mints, chrisgriffin/ops#3094; else OPS_GH_TOKEN, or
       TARGET_TOKEN in ops itself), used to check the gate script out, and
       with actions write to start ops's sweep for the PR's event (#59).
     required: true
   target-token:
     description: >-
-      A cgio-agent PAT with pull-request write on the caller (TARGET_TOKEN),
-      never an owner's token. The gate replies on inline finding threads and
+      The loop App's token, which the body mints (chrisgriffin/ops#3094), else
+      a cgio-agent PAT with pull-request write on the caller (TARGET_TOKEN),
+      never an owner's token. The gate merges, updates the branch and toggles
+      the draft with it. The gate replies on inline finding threads and
       resolves them with it, which the Actions token may not do (ops#1914,
       ops#1919). Empty: the reply posts as the Actions token and the thread
       stays open.
@@ -51,7 +54,7 @@ runs:
         OPS_TOKEN: ${{ inputs.ops-token }}
       run: |
         if [ -z "${OPS_TOKEN:-}" ]; then
-          echo "::error::OPS_GH_TOKEN is not set on this repo, so the gate cannot read its script out of chrisgriffin/ops. Add a token with contents read and actions write on that repo as a repository secret: the gate reads its script with it and starts ops's sweep for the PR's event (#59)."
+          echo "::error::Neither LOOP_APP_ID and LOOP_APP_PRIVATE_KEY nor OPS_GH_TOKEN reach the gate on this repo, so it cannot read its script out of chrisgriffin/ops. Set the loop App's two secrets and pass them in evaluator-gate.yml (chrisgriffin/ops#3094): the gate reads its script with the App's token and starts ops's sweep for the PR's event with it (#59)."
           exit 1
         fi
     # No `actions/checkout` of the CALLER: the gate reads the event payload
