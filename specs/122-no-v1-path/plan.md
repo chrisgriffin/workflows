@@ -1,8 +1,8 @@
 # Plan
 
 - `pr-loop-gate`: `prs` required, its description and test naming no `v1` caller.
-- Delete `.github/actions/dispatch-sweep/` and `test/dispatch-sweep.test.js`; the "no sweep dispatch" test pins the actions directory to `pr-loop-gate` and `repo-standard`, and no workflow here naming a sweep type.
-- README § Versions and the composite actions list, `CLAUDE.md`'s repo rule: no caller is on `v1`.
+- Delete `.github/actions/dispatch-sweep/` and `test/dispatch-sweep.test.js`; the "no sweep dispatch" test pins the actions directory to `pr-loop-gate` and `repo-standard`, and no file under `.github/` (actions included) or the README naming `dispatch-sweep` or a sweep type.
+- README § Versions (its merge order too) and the composite actions list, `CLAUDE.md`'s repo rule: no caller is on `v1`.
 
 ## Surfaces touched
 
