@@ -21,3 +21,6 @@
 # This repo's agent permissions, and this file.
 /.claude/settings.json @chrisgriffin
 /.github/CODEOWNERS @chrisgriffin
+
+# Every CLAUDE.md, at any depth: the instructions agents follow here (#120).
+CLAUDE.md @chrisgriffin

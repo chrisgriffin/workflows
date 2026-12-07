@@ -72,6 +72,13 @@ describe(".github/CODEOWNERS", () => {
     }
   })
 
+  it("gives every CLAUDE.md, at any depth, to the owner (#120)", () => {
+    expect(RULES).toContainEqual({
+      pattern: "CLAUDE.md",
+      owners: ["@chrisgriffin"],
+    })
+  })
+
   it("lists itself, so narrowing it further needs the owner", () => {
     expect(RULES.map(r => r.pattern)).toContain("/.github/CODEOWNERS")
   })
