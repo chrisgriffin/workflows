@@ -9,7 +9,9 @@ name: (reusable) Evaluator Gate
 #   pull_request       a PR event                       that PR
 #   workflow_dispatch  a Routine's answer, the clock    input `pr`
 #   workflow_run       a finished CI run                its PR
-#   issue_comment      the owner's `/autofix` on a PR   that PR
+#   issue_comment      the owner's `/autofix` on a PR,  that PR
+#                      or a Routine's answer landing
+#                      in its run comment
 #   push               a push to the PRs' base          every open PR on it
 #
 # The `gate` job resolves the event's PRs and runs the gate script through
@@ -87,13 +89,20 @@ jobs:
     # A pull request from a branch in this repo; a dispatch naming a PR (a
     # Routine's answer, the deadline clock, or the fan-out below); a
     # finished CI run of exactly one same-repo PR (one naming several goes
-    # to the fan-out); the repo owner's `/autofix` on a PR.
-    # A loop comment edit is no longer an event: a Routine answers with a
-    # dispatch. The gate's own writes use GITHUB_TOKEN, whose events start
-    # no workflow, except the reply on an inline finding thread and its
-    # resolve, which use the user token (ops#1919): review-comment and
-    # GraphQL events, which no stub triggers on. Who may start a round is
-    # policy, and lives here once (ops#941), not in the stubs.
+    # to the fan-out); the repo owner's `/autofix` on a PR; and the edit
+    # that writes a Routine's answer into its run comment on a PR, a body
+    # holding both `<!-- pr-run ` and `<!-- pr-answer `. That edit is the
+    # Routine's own, so it starts workflows, and the answer is graded the
+    # moment it lands, where the Routine's dispatch is refused and the
+    # deadline clock would take up to 20 minutes; the clock stays the
+    # backstop. Any other comment edit is skipped, here and in the stub.
+    # The gate's own writes use GITHUB_TOKEN, whose events start no
+    # workflow, except the reply on an inline finding thread and its
+    # resolve, which use the loop's token (ops#1919): review-comment and
+    # GraphQL events, which no stub triggers on. A run comment the gate
+    # marks refused holds no answer, so that edit starts nothing. Who may
+    # start a round is policy, and lives here once (ops#941), not in the
+    # stubs.
     #
     # A release head never wakes the gate (ops#1372): the Release PR job
     # posts its Evaluator status as it pushes release/next.
@@ -125,10 +134,13 @@ jobs:
       !startsWith(github.event.workflow_run.head_branch, 'release/')) ||
       (github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
-      github.event.action == 'created' &&
+      ((github.event.action == 'created' &&
       github.event.comment.author_association == 'OWNER' &&
       startsWith(github.event.comment.body, '/autofix') &&
-      !startsWith(github.event.comment.body, '/autofix:'))
+      !startsWith(github.event.comment.body, '/autofix:')) ||
+      (github.event.action == 'edited' &&
+      contains(github.event.comment.body, '<!-- pr-run ') &&
+      contains(github.event.comment.body, '<!-- pr-answer '))))
     # One gate run per PR at a time (workflows#42). The gate's writes are
     # read-then-write: two runs seconds apart (an Autofix push and a
     # Routine's answer) both read a thread before either replied, and both

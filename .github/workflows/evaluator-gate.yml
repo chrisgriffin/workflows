@@ -31,9 +31,11 @@ on:
   workflow_run:
     workflows: [build]
     types: [completed]
-  # The owner's `/autofix` on a PR.
+  # The owner's `/autofix` on a PR, and the edit that writes a Routine's
+  # answer into the gate's run comment: the job below lets no other edit
+  # through.
   issue_comment:
-    types: [created]
+    types: [created, edited]
   push:
     branches: [develop]
 
@@ -49,6 +51,16 @@ permissions:
 
 jobs:
   evaluator:
+    # A comment edit starts the gate only when it writes a Routine's answer
+    # into a run comment on a PR, so the answer is graded the moment it
+    # lands; the deadline clock stays the backstop. Any other edit is a
+    # skipped job, which bills nothing.
+    if: >-
+      github.event_name != 'issue_comment' ||
+      github.event.action != 'edited' ||
+      (github.event.issue.pull_request &&
+      contains(github.event.comment.body, '<!-- pr-run ') &&
+      contains(github.event.comment.body, '<!-- pr-answer '))
     uses: chrisgriffin/workflows/.github/workflows/_reusable-evaluator-gate.yml@develop
     # By name, never `inherit`: the body sees only these.
     secrets:

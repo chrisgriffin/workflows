@@ -31,6 +31,114 @@ const load = name => yaml.load(read(name))
 const action = name =>
   yaml.load(readFileSync(join(ACTIONS, name, "action.yml"), "utf8"))
 
+/**
+ * A GitHub Actions `if:` expression, evaluated against an event as GitHub
+ * would: the operators, literals and functions the gate's conditions use
+ * (`!`, `==`, `!=`, `&&`, `||`, parentheses, `contains`, `startsWith`),
+ * string comparison case-insensitive, `&&` and `||` yielding an operand.
+ * Anything else throws, so a condition this cannot read fails its test.
+ */
+function evaluate(expr, github) {
+  const tokens = expr.match(
+    /\s*('(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|,|[A-Za-z_][\w.\-[\]]*|\d+)/gy,
+  )
+  if (tokens.join("").replace(/\s+/g, "") !== expr.replace(/\s+/g, ""))
+    throw new Error(`cannot tokenize: ${expr}`)
+  const ts = tokens.map(t => t.trim())
+  let i = 0
+  const peek = () => ts[i]
+  const take = want => {
+    if (want && ts[i] !== want) throw new Error(`want ${want} at ${ts[i]}`)
+    return ts[i++]
+  }
+  const fold = v => (typeof v === "string" ? v.toLowerCase() : v)
+  const truthy = v =>
+    !(v === null || v === undefined || v === false || v === 0 || v === "")
+  const path = ref =>
+    ref
+      .replace(/\[(\d+)\]/g, ".$1")
+      .split(".")
+      .slice(1)
+      .reduce((o, k) => (o == null ? undefined : o[k]), github)
+  const LITERALS = { true: true, false: false, null: null }
+  const FNS = {
+    contains: (a, b) =>
+      String(a ?? "")
+        .toLowerCase()
+        .includes(String(b).toLowerCase()),
+    startsWith: (a, b) =>
+      String(a ?? "")
+        .toLowerCase()
+        .startsWith(String(b).toLowerCase()),
+  }
+  function primary() {
+    const t = take()
+    if (t === "!") return !truthy(primary())
+    if (t === "(") {
+      const v = or()
+      take(")")
+      return v
+    }
+    if (t.startsWith("'")) return t.slice(1, -1).replace(/''/g, "'")
+    if (/^\d+$/.test(t)) return Number(t)
+    if (peek() === "(") {
+      if (!FNS[t]) throw new Error(`unknown function ${t}`)
+      take("(")
+      const a = or()
+      take(",")
+      const b = or()
+      take(")")
+      return FNS[t](a, b)
+    }
+    if (t in LITERALS) return LITERALS[t]
+    if (!t.startsWith("github.")) throw new Error(`unknown name ${t}`)
+    return path(t)
+  }
+  function compare() {
+    const l = primary()
+    if (peek() === "==" || peek() === "!=") {
+      const op = take()
+      const r = primary()
+      const same = fold(l ?? null) === fold(r ?? null)
+      return op === "==" ? same : !same
+    }
+    return l
+  }
+  function and() {
+    let v = compare()
+    while (peek() === "&&") {
+      take()
+      const r = compare()
+      v = truthy(v) ? r : v
+    }
+    return v
+  }
+  function or() {
+    let v = and()
+    while (peek() === "||") {
+      take()
+      const r = and()
+      v = truthy(v) ? v : r
+    }
+    return v
+  }
+  const v = or()
+  if (i !== ts.length) throw new Error(`trailing ${ts.slice(i).join(" ")}`)
+  return truthy(v)
+}
+
+/** A comment event on PR or issue `number`, as the stub and body see it. */
+const commentEvent = (action, body, { pr = true, owner = false } = {}) => ({
+  event_name: "issue_comment",
+  event: {
+    action,
+    issue: { number: 78, ...(pr ? { pull_request: { url: "u" } } : {}) },
+    comment: { body, author_association: owner ? "OWNER" : "NONE" },
+  },
+})
+const RUN = '<!-- pr-run {"routine":"evaluator","head":"abc"} -->'
+const ANSWERED = `${RUN}\n<!-- pr-answer {"head":"abc","findings":[]} -->\nPass.`
+
 const BODIES = [
   "_reusable-claude-mention.yml",
   "_reusable-create-github-release.yml",
@@ -127,7 +235,7 @@ echo ${draft}
     )
   })
 
-  it("acts on exactly the four PR-naming events, and a loop comment edit is none of them", () => {
+  it("acts on exactly the four PR-naming events", () => {
     const events = [...cond.matchAll(/github\.event_name == '([a-z_]+)'/g)].map(
       m => m[1],
     )
@@ -170,7 +278,7 @@ echo ${draft}
       cond.indexOf("github.event_name == 'issue_comment'"),
     )
     expect(clause).toContain("github.event.issue.pull_request &&")
-    expect(clause).toContain("github.event.action == 'created'")
+    expect(clause).toContain("github.event.action == 'created' &&")
     expect(clause).toContain(
       "github.event.comment.author_association == 'OWNER'",
     )
@@ -180,6 +288,89 @@ echo ${draft}
     expect(clause).toContain(
       "!startsWith(github.event.comment.body, '/autofix:')",
     )
+  })
+
+  // The Routine's dispatch of the gate is refused, so an answer waited for
+  // the 20-minute clock; its edit of the run comment starts the gate now.
+  describe("an answered run", () => {
+    it.each([
+      [
+        "the owner's /autofix on a PR",
+        commentEvent("created", "/autofix", { owner: true }),
+        true,
+      ],
+      [
+        "an /autofix:… reply",
+        commentEvent("created", "/autofix: no", { owner: true }),
+        false,
+      ],
+      ["someone else's /autofix", commentEvent("created", "/autofix"), false],
+      [
+        "an /autofix on an issue",
+        commentEvent("created", "/autofix", { owner: true, pr: false }),
+        false,
+      ],
+      [
+        "the edit that writes an answer into a run comment",
+        commentEvent("edited", ANSWERED),
+        true,
+      ],
+      [
+        "a run comment edited before its answer",
+        commentEvent("edited", `${RUN}\nEvaluator asked …`),
+        false,
+      ],
+      [
+        "an answered run on an issue",
+        commentEvent("edited", ANSWERED, { pr: false }),
+        false,
+      ],
+      ["any other comment edit", commentEvent("edited", "typo fixed"), false],
+      [
+        "an answer posted as a new comment",
+        commentEvent("created", ANSWERED),
+        false,
+      ],
+      ["a deleted answered run", commentEvent("deleted", ANSWERED), false],
+    ])("%s: the gate job runs is %s", (_, github, runs) => {
+      expect(evaluate(cond, github)).toBe(runs)
+    })
+
+    it("the other events still read as before", () => {
+      const pr = draft => ({
+        event_name: "pull_request",
+        repository: "o/r",
+        event: {
+          action: "synchronize",
+          pull_request: {
+            draft,
+            head: { ref: "7-x", repo: { full_name: "o/r" } },
+          },
+        },
+      })
+      expect(evaluate(cond, pr(false))).toBe(true)
+      expect(evaluate(cond, pr(true))).toBe(false)
+      expect(
+        evaluate(cond, {
+          event_name: "workflow_dispatch",
+          event: { inputs: { pr: "9" } },
+        }),
+      ).toBe(true)
+      expect(evaluate(cond, { event_name: "push", event: {} })).toBe(false)
+    })
+
+    it("decides that PR: the edit's PR number is the run's one PR, in its own group", () => {
+      const r = resolveFor({ EVENT: "issue_comment", ISSUE_NUMBER: "78" })
+      expect(r.code).toBe(0)
+      expect(r.prs).toBe("prs=78")
+      expect(r.calls).toBe("")
+      expect(gate.jobs.gate.concurrency.group).toContain(
+        "github.event.issue.number",
+      )
+      const env = resolve.env
+      expect(env.EVENT).toBe("${{ github.event_name }}")
+      expect(env.ISSUE_NUMBER).toBe("${{ github.event.issue.number }}")
+    })
   })
 
   it("an /autofix on an issue resolves no PR either, so nothing is gated", () => {
@@ -516,7 +707,7 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
         target ? `$1      TARGET_TOKEN: \${{ secrets.${target} }}\n` : "$1",
       )
 
-  it("listens on the five events and no other, with no loop comment edit", () => {
+  it("listens on the five events and no other", () => {
     expect(stub.on).toEqual({
       pull_request: {
         types: [
@@ -538,8 +729,57 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
         },
       },
       workflow_run: { workflows: ["build"], types: ["completed"] },
-      issue_comment: { types: ["created"] },
+      issue_comment: { types: ["created", "edited"] },
       push: { branches: ["develop"] },
+    })
+  })
+
+  // A comment edit is skipped in the stub unless it writes a Routine's
+  // answer into a run comment on a PR; every other event reaches the body.
+  describe("an answered run", () => {
+    const only = stub.jobs.evaluator.if
+    it("filters a comment edit at the job, on the PR and both markers", () => {
+      expect(only).toBe(
+        "github.event_name != 'issue_comment' || github.event.action != 'edited' || (github.event.issue.pull_request && contains(github.event.comment.body, '<!-- pr-run ') && contains(github.event.comment.body, '<!-- pr-answer '))",
+      )
+    })
+
+    it.each([
+      [
+        "the edit that writes an answer into a run comment",
+        commentEvent("edited", ANSWERED),
+        true,
+      ],
+      [
+        "a run comment edited before its answer",
+        commentEvent("edited", RUN),
+        false,
+      ],
+      [
+        "an answered run on an issue",
+        commentEvent("edited", ANSWERED, { pr: false }),
+        false,
+      ],
+      ["any other comment edit", commentEvent("edited", "typo fixed"), false],
+      [
+        "a new comment, for the body to judge",
+        commentEvent("created", "/autofix"),
+        true,
+      ],
+      [
+        "a pull request event",
+        { event_name: "pull_request", event: { action: "opened" } },
+        true,
+      ],
+      ["a push", { event_name: "push", event: {} }, true],
+    ])("%s: the job runs is %s", (_, github, runs) => {
+      expect(evaluate(only, github)).toBe(runs)
+    })
+
+    it("every edit the stub lets through, the body gates", () => {
+      const body = load("_reusable-evaluator-gate.yml").jobs.gate.if
+      const github = commentEvent("edited", ANSWERED)
+      expect(evaluate(only, github) && evaluate(body, github)).toBe(true)
     })
   })
 

@@ -103,8 +103,12 @@ writes the required `Evaluator` commit status and starts the Evaluator or
 Autofix routine when a PR owes a run. Five events and no other: a
 `pull_request` (from this repo, never a `release/` head, a draft only on
 `converted_to_draft`), a `workflow_dispatch` naming `pr` (a Routine's answer,
-the deadline clock), a finished CI run (`workflow_run`), the owner's
-`/autofix` comment on a PR, and a `push` to the PRs' base, after which the
+the deadline clock), a finished CI run (`workflow_run`), a comment on a PR
+(the owner's `/autofix`, or the edit that writes a Routine's answer into its
+run comment, so the answer is graded the moment it lands and the clock is
+only the backstop; the stub skips every other comment edit,
+[#141](https://github.com/chrisgriffin/workflows/issues/141)), and a `push`
+to the PRs' base, after which the
 `fan-out` job dispatches the stub once for each open PR on that base. The
 `gate` job hands the script the PRs as `GATE_PRS`. A pull request from a fork
 is skipped, never failed. A PR's runs never overlap: a second one waits for
