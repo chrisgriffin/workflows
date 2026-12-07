@@ -1,6 +1,6 @@
 # Spec: The reusable Evaluator gate mints the loop App's token
 
-Issue: [#136](https://github.com/chrisgriffin/workflows/issues/136). The fleet-wide spec is chrisgriffin/ops `specs/3094-loop-app`.
+Issue: [#136](https://github.com/chrisgriffin/workflows/issues/136). Every fleet repo's stub moves to the App after this body (#137 for this repo's own).
 
 ## Success criteria
 
