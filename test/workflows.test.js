@@ -4,7 +4,7 @@
  * Every `_reusable-*.yml` here is a `workflow_call` body some repo's thin
  * stub calls (chrisgriffin/ops#439; moved here in ops#1683 so a public repo
  * can call it). Pinned here: each body's interface, the shape of the PR loop
- * gate and the sweep dispatch, this repo's own stubs, and the rules every
+ * gate, that nothing dispatches a sweep, this repo's own stubs, and the rules every
  * file in `.github/` follows (a timeout on every job, a full commit SHA on
  * every GitHub-owned action). What a body's shell does is pinned beside it in
  * the other suites.
@@ -554,40 +554,25 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
       TARGET_TOKEN: "${{ inputs.target-token }}",
       // #59, ops#2996: the script starts ops's sweep for the PR's event.
       OPS_TOKEN: "${{ inputs.ops-token }}",
-      // The PRs the body resolved; empty from a frozen `v1` body.
+      // The PRs the body resolved; no caller is on a body that sends none.
       GATE_PRS: "${{ inputs.prs }}",
     })
     expect(a.inputs["target-token"].required).toBe(false)
-    expect(a.inputs.prs).toMatchObject({ required: false, default: "" })
+    expect(a.inputs.prs.required).toBe(true)
+    expect(a.inputs.prs.default).toBeUndefined()
   })
 })
 
-// The dispatch-sweep action is run at `develop` by the frozen `v1` Release
-// PR, merge-sweep and CI bodies, so it stays until no caller is on `v1`; no
-// body here calls it any more (test/dispatch-sweep.test.js runs its shell).
-describe("the sweep dispatch", () => {
-  it("no workflow here calls dispatch-sweep", () => {
-    for (const f of FILES) expect(read(f)).not.toContain("dispatch-sweep")
-  })
-
-  it("its header names only the frozen `v1` bodies as callers, and none that is gone", () => {
-    const text = readFileSync(
-      join(ACTIONS, "dispatch-sweep", "action.yml"),
-      "utf8",
-    )
-    const header = text.slice(0, text.indexOf("\nname:"))
-    expect(header).toContain("Only the")
-    expect(header).toContain("frozen `v1` bodies call it now")
-    expect(header).toContain("No body on `develop` calls")
-    // Every body it names, it names as `v1`'s.
-    for (const body of [
-      "_reusable-merge-sweep.yml",
-      "_reusable-node-ci.yml",
-      "Release PR job",
+// No caller is on `v1`, so nothing here starts the operator's sweeps: a
+// finished run and a push start the gate in the caller itself.
+describe("no sweep dispatch", () => {
+  it("no workflow or action here names the dispatch-sweep action or a sweep type", () => {
+    expect(readdirSync(ACTIONS).sort()).toEqual([
+      "pr-loop-gate",
+      "repo-standard",
     ])
-      expect(header).toMatch(
-        new RegExp(`\`v1\`(?:'s)? ${body.replace(/[.]/g, "\\.")}`),
-      )
+    for (const f of FILES)
+      expect(read(f)).not.toMatch(/dispatch-sweep|sweep-conflicts|sweep-red-ci/)
   })
 })
 
@@ -628,8 +613,7 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
   )
 
   // Decision 2 of the plan (ops#3015): develop is this repo's live branch,
-  // and nothing here cuts a release, so `v1` stays where it is for the
-  // callers still on it.
+  // and nothing here cuts a release.
   it("cuts no release: no release, create-release or sync stub, no changelog", () => {
     expect(FILES).toEqual([
       ...BODIES,
