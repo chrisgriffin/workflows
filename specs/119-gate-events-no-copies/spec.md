@@ -1,6 +1,6 @@
 # Spec: The gate runs only on the plan's events, the CI body pastes nothing, and this repo cuts no releases
 
-Issue: [#119](https://github.com/chrisgriffin/workflows/issues/119). Plan: the accepted [rebuild plan](https://github.com/chrisgriffin/czg-vault/blob/main/ADR/2026-12-06%20Rebuild%20ops%20around%20one%20client%20and%20two%20reconcilers%2C%20and%20delete%20what%20nothing%20reads.md), part 5 and decision 2; part of chrisgriffin/ops#3015. The plan is the spec for this work (its decision 4); this folder links it.
+Issue: [#119](https://github.com/chrisgriffin/workflows/issues/119). Plan: the operator's accepted rebuild plan, part 5 and decision 2. The plan is the spec for this work (its decision 4); this folder links it.
 
 ## Success criteria
 

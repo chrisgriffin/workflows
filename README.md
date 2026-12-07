@@ -18,8 +18,7 @@ run fails at startup with zero jobs.
 ## Versions
 
 Nothing here is released: `develop` is the live branch, and every caller
-writes `@develop` (decision 2 of the accepted
-[plan](https://github.com/chrisgriffin/czg-vault/blob/main/ADR/2026-12-06%20Rebuild%20ops%20around%20one%20client%20and%20two%20reconcilers%2C%20and%20delete%20what%20nothing%20reads.md),
+writes `@develop` (decision 2 of the operator's accepted rebuild plan,
 [#119](https://github.com/chrisgriffin/workflows/issues/119)). The bodies
 already ran scripts out of the operator at `develop` and both composite
 actions at `develop`, so a tag pinned nothing but the YAML around them. A PR
@@ -55,8 +54,8 @@ Check` in most repos, `Build check` in ops, `CI` in design-delta, plus
 6. ops's own `release-pr.yml`, `create-github-release.yml` and
    `sync-main-to-develop.yml` are deleted, as here (decision 2).
 
-The order: chrisgriffin/ops#3032 (the PR reconciler, which reads `GATE_PRS`
-and still reads a `v1` body's events) merges first, then this repo's change,
+The order: the operator's PR reconciler (which reads `GATE_PRS` and still
+reads a `v1` body's events) merges first, then this repo's change,
 then each repo's regenerated stubs. ops's own stub moves only in the ops PR
 that deletes `compareInline()` from `repo/check-public-workflows.mjs` and its
 copies of `repo/single-source.json`, `repo/check-docs.mjs`,
@@ -112,7 +111,7 @@ jobs:
 
 ## `_reusable-evaluator-gate.yml` — the PR review loop's entry
 
-Runs the gate script out of chrisgriffin/ops for the PRs an event names; it
+Runs the gate script out of the operator repo for the PRs an event names; it
 writes the required `Evaluator` commit status and starts the Evaluator or
 Autofix routine when a PR owes a run. Five events and no other: a
 `pull_request` (from this repo, never a `release/` head, a draft only on
@@ -353,7 +352,7 @@ jobs:
 <checkout> <doc>...` lays the templates a repo owes into its checkout,
   keeping its slot text.
 - `.github/actions/pr-loop-gate` — checks the gate script out of
-  chrisgriffin/ops at `develop` with `ops-token` and runs it with the PRs in
+  the operator repo at `develop` with `ops-token` and runs it with the PRs in
   `prs` as `GATE_PRS`; used by the Evaluator gate.
 - `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
   on the operator repo with `token`, scoped to the calling repo. No body here
