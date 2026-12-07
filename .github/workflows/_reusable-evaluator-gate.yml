@@ -48,7 +48,9 @@ name: (reusable) Evaluator Gate
 # job; one missing the read token gets a red job naming it.
 #
 # The caller's stub grants the union of both jobs' permissions below, its
-# ceiling: contents read, issues, pull-requests, statuses and actions write.
+# ceiling: contents and checks read, issues, pull-requests, statuses and
+# actions write. The gate reads each PR's check runs, so it needs checks read
+# (chrisgriffin/ops#3080).
 
 on:
   workflow_call:
@@ -131,6 +133,7 @@ jobs:
     # Commenting on a pull request needs pull-requests: write; with read the
     # gate's comment writes get 403 (ops#1168).
     permissions:
+      checks: read
       contents: read
       issues: write
       pull-requests: write
