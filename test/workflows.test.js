@@ -505,16 +505,11 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
   const stub = load("evaluator-gate.yml")
   const text = read("evaluator-gate.yml")
   // What the operator's registry does to these bytes for one caller.
-  const render = (ci, target) =>
-    text
-      .replace(
-        "    workflows: [build]\n",
-        `    workflows: [${ci.join(", ")}]\n`,
-      )
-      .replace(
-        /( {6}OPS_GH_TOKEN: .*\n)$/,
-        target ? `$1      TARGET_TOKEN: \${{ secrets.${target} }}\n` : "$1",
-      )
+  const render = ci =>
+    text.replace(
+      "    workflows: [build]\n",
+      `    workflows: [${ci.join(", ")}]\n`,
+    )
 
   it("listens on the five events and no other, with no loop comment edit", () => {
     expect(stub.on).toEqual({
@@ -547,26 +542,29 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
     expect(load("build-check.yml").name).toBe("build")
   })
 
-  it("holds its two caller lines where the registry writes them", () => {
+  it("holds its one caller line where the registry writes it", () => {
     expect(text.match(/^ {4}workflows: \[build\]\n/gm)).toHaveLength(1)
-    expect(
-      text.endsWith("      OPS_GH_TOKEN: ${{ secrets.OPS_GH_TOKEN }}\n"),
-    ).toBe(true)
-    expect(render(["build"], null)).toBe(text)
+    expect(render(["build"])).toBe(text)
   })
 
-  it("a caller's copy differs only in its CI names and its TARGET_TOKEN line", () => {
-    const copy = yaml.load(
-      render(["Build Check", "Storybook Check"], "RELEASE_PR_TOKEN"),
-    )
+  // chrisgriffin/ops#3094: the gate mints the loop App's token from these,
+  // so no caller passes a person's token.
+  it("passes the two fire tokens and the loop App's secrets, and no person's token", () => {
+    expect(stub.jobs.evaluator.secrets).toEqual({
+      EVALUATOR_FIRE_TOKEN: "${{ secrets.EVALUATOR_FIRE_TOKEN }}",
+      AUTOFIX_FIRE_TOKEN: "${{ secrets.AUTOFIX_FIRE_TOKEN }}",
+      LOOP_APP_ID: "${{ secrets.LOOP_APP_ID }}",
+      LOOP_APP_PRIVATE_KEY: "${{ secrets.LOOP_APP_PRIVATE_KEY }}",
+    })
+  })
+
+  it("a caller's copy differs only in its CI names", () => {
+    const copy = yaml.load(render(["Build Check", "Storybook Check"]))
     expect(copy.on.workflow_run.workflows).toEqual([
       "Build Check",
       "Storybook Check",
     ])
-    expect(copy.jobs.evaluator.secrets).toEqual({
-      ...stub.jobs.evaluator.secrets,
-      TARGET_TOKEN: "${{ secrets.RELEASE_PR_TOKEN }}",
-    })
+    expect(copy.jobs.evaluator.secrets).toEqual(stub.jobs.evaluator.secrets)
     expect({
       ...copy,
       on: { ...copy.on, workflow_run: null },

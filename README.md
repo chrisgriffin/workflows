@@ -31,17 +31,15 @@ gate and no sweep dispatch.
 ### The stubs every caller carries
 
 `.github/workflows/evaluator-gate.yml` is the gate stub every repo carries,
-byte for byte but for two lines that are the repo's own. The operator's
+byte for byte but for one line that is the repo's own. The operator's
 registry generates each repo's copy from this file:
 
 - `workflows: [build]` lists the `name:` of each of the repo's CI workflows
   (`build` here).
-- A repo whose gate replies with a `cgio-agent` token adds
-  `TARGET_TOKEN: ${{ secrets.<its secret> }}` as the last line under
-  `secrets:`, at the same indent; this repo passes none, because its
-  `RELEASE_PR_TOKEN` holds the owner's token until
-  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it (the
-  gate's section below).
+
+It passes the two fire tokens and the loop's GitHub App (`LOOP_APP_ID`,
+`LOOP_APP_PRIVATE_KEY`), never a person's token: the body mints the App's
+token from them (#137).
 
 Every other stub calls its body at `develop` and passes by name only the
 secrets that body declares (each body's section below): a name it does not
