@@ -2,11 +2,11 @@
  * @jest-environment node
  *
  * `_reusable-node-ci.yml` — every target's CI gate. Its per-repo parts are
- * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`, `knip`), and
- * three of its steps are shell that decides something: the scope step
- * (docs-only or the full gate, ops#976), the CLAUDE.md budget (ops#1045,
- * ops#1286) and the docs/ standard check (ops#1074, ops#1088). Each runs here,
- * as the runner would run it, against trees built in tmp.
+ * inputs (`claude_md_budget`, `docs_owed`, `docs_only_paths`, `knip`). The
+ * scope step (docs-only or the full gate, ops#976) is shell that decides
+ * something, and runs here as the runner would run it, against trees built
+ * in tmp; the CLAUDE.md budget and the docs/ standard are the repo-standard
+ * action's, run in test/repo-standard.test.js.
  */
 const {
   mkdirSync,
@@ -15,7 +15,7 @@ const {
   rmSync,
   writeFileSync,
 } = require("fs")
-const { execFileSync, spawnSync } = require("child_process")
+const { spawnSync } = require("child_process")
 const { tmpdir } = require("os")
 const { dirname, join } = require("path")
 const yaml = require("js-yaml")
@@ -67,54 +67,24 @@ describe("the inputs that replaced the per-repo tables", () => {
     for (const s of steps) expect(s.run || "").not.toMatch(/case "\$REPO"/)
   })
 
-  it("NODE_AUTH_TOKEN and OPS_GH_TOKEN are the declared secrets, both optional", () => {
+  it("NODE_AUTH_TOKEN is the one declared secret, and optional", () => {
     expect(Object.keys(doc.on.workflow_call.secrets)).toEqual([
       "NODE_AUTH_TOKEN",
-      "OPS_GH_TOKEN",
     ])
     for (const s of Object.values(doc.on.workflow_call.secrets))
       expect(s.required).toBe(false)
   })
 })
 
-// #59 — a red PR starts ops's red-CI sweep for that PR, so the sweep runs on
-// the event instead of a clock.
-describe("the red-CI signal (#59)", () => {
-  const job = doc.jobs["red-ci-signal"]
-  const step = job.steps.find(
-    s => s.name === "Start ops's red-CI sweep for this PR",
-  )
-
-  // A step inside `ci` ran while `ci`'s own check was still in progress, and
-  // the sweep drops a PR with a required check still running.
-  it("is its own job that waits for ci, never a step inside it", () => {
-    expect(job.needs).toBe("ci")
-    expect(steps.some(s => /sweep/i.test(s.name || ""))).toBe(false)
-  })
-
-  it("runs on a pull request whenever ci neither passed nor skipped, timeouts included", () => {
-    expect(job.if).toBe(
-      "always() && github.event_name == 'pull_request' && " +
-        "needs.ci.result != 'success' && needs.ci.result != 'skipped'",
+// A finished CI run starts the Evaluator gate in the caller itself
+// (`workflow_run`, _reusable-evaluator-gate.yml), so this body sends no
+// signal of its own anywhere.
+describe("one job", () => {
+  it("is ci alone, sending nothing to ops", () => {
+    expect(Object.keys(doc.jobs)).toEqual(["ci"])
+    expect(readFileSync(WORKFLOW, "utf8")).not.toMatch(
+      /dispatch-sweep|chrisgriffin\/ops/,
     )
-    expect(job.if).not.toMatch(/failure\(\)/)
-  })
-
-  it("asks for no Actions-token scope and has a time cap", () => {
-    expect(job.permissions).toEqual({})
-    expect(typeof job["timeout-minutes"]).toBe("number")
-  })
-
-  it("sends sweep-red-ci scoped to the PR, through the one dispatch action", () => {
-    expect(job.steps).toHaveLength(1)
-    expect(step.uses).toBe(
-      "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
-    )
-    expect(step.with).toEqual({
-      token: "${{ secrets.OPS_GH_TOKEN }}",
-      type: "sweep-red-ci",
-      pr: "${{ github.event.pull_request.number }}",
-    })
   })
 })
 
@@ -333,483 +303,32 @@ describe("the scope step (ops#976)", () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// ops#1045 — the CLAUDE.md byte budget, a ratchet; ops#1286 — a CLAUDE.md
-// that restates a rule whose one home is the fleet's shared docs fails too.
-// ---------------------------------------------------------------------------
-describe("the Budget CLAUDE.md step", () => {
-  const step = stepNamed("Budget CLAUDE.md")
+// ops#1045, ops#1074 — the CLAUDE.md budget and the docs/ standard are the
+// repo-standard composite action's files; test/repo-standard.test.js runs
+// them. Pinned here: this body calls it with the caller's two inputs, and
+// pastes none of its rules, templates or checks.
+describe("the repo-standard step", () => {
+  const step = steps.find(s => (s.uses || "").includes("repo-standard"))
 
-  function run(budget, claudeMd) {
-    const dir = tmp("claude-md-budget-")
-    if (claudeMd !== null) writeFileSync(join(dir, "CLAUDE.md"), claudeMd)
-    return sh(step, dir, { BUDGET: budget })
-  }
+  it("calls the action at develop with the caller's budget and owed docs", () => {
+    expect(step.uses).toBe(
+      "chrisgriffin/workflows/.github/actions/repo-standard@develop",
+    )
+    expect(step.with).toEqual({
+      "claude-md-budget": "${{ inputs.claude_md_budget }}",
+      "docs-owed": "${{ inputs.docs_owed }}",
+    })
+  })
 
-  it("reads the budget from the input, and runs before install whatever the scope decided", () => {
-    expect(step.env.BUDGET).toBe("${{ inputs.claude_md_budget }}")
+  it("runs before install, whatever the scope decided", () => {
     expect(step.if).toBeUndefined()
     expect(steps.indexOf(step)).toBeLessThan(
       steps.indexOf(stepNamed("Install dependencies")),
     )
   })
 
-  it("passes a file inside its budget", () => {
-    const r = run("2000", "# short\n")
-    expect(r.code).toBe(0)
-    expect(r.out).toMatch(/\/2000 bytes/)
-  })
-
-  it("fails a file over its budget, naming the size and the overage", () => {
-    const r = run("2000", "x".repeat(2400) + "\n")
-    expect(r.code).toBe(1)
-    expect(r.out).toContain("::error")
-    expect(r.out).toMatch(/2401 bytes, 401 over its 2000-byte budget/)
-  })
-
-  it("fails a line over the cap, naming the line number", () => {
-    const r = run("2000", `ok\n${"x".repeat(401)}\n`)
-    expect(r.code).toBe(1)
-    expect(r.out).toMatch(/lines over 400 chars: 2/)
-  })
-
-  // Prettier pads table rows; a wide row is a table, not a buried rule.
-  it("ignores a wide markdown table row", () => {
-    expect(run("2000", `| ${"x".repeat(401)} |\n`).code).toBe(0)
-  })
-
-  // One case per distinct home, so a row pointed at the wrong file fails here.
-  it.each([
-    [
-      "Commits are Conventional Commits.",
-      "commits are Conventional Commits",
-      "issue-filing.md",
-    ],
-    ["Never force-push.", "never force-push", "readme.md"],
-    [
-      "A copy restates where it already has a home.",
-      "a restatement is blocking",
-      "prompts-evaluator.md",
-    ],
-    [
-      "Every work request starts as a spec.",
-      "every work request starts as a spec",
-      "build.md",
-    ],
-    [
-      "Never set `Fable-plan-required` and `Status=Ready` in the same pass.",
-      "Fable-plan-required never pairs with Ready in one pass",
-      "routing.md",
-    ],
-    ["Avoid Rhythm triplets.", "the AI tells are listed once", "ai-tells.md"],
-  ])(
-    "fails a restated fleet rule, naming the rule and its home: %s (ops#1286)",
-    (line, name, home) => {
-      const r = run("2000", `# Rules\n\n${line}\n`)
-      expect(r.code).toBe(1)
-      expect(r.out).toContain(
-        `::error file=CLAUDE.md::restates "${name}", whose one home is chrisgriffin/ops shared/agents/${home}`,
-      )
-    },
-  )
-
-  // The two voice rows share one home; each must still fail, named and homed.
-  it.each([
-    ["No rah-rah positivity.", "Chris's voice is written once"],
-    [
-      "A rejected phrase never comes back reworded.",
-      "a rejected phrase never comes back reworded",
-    ],
-  ])(
-    "fails a restated voice rule, naming shared/agents/voice.md as its home: %s (#105)",
-    (line, name) => {
-      const r = run("2000", `# Rules\n\n${line}\n`)
-      expect(r.code).toBe(1)
-      expect(r.out).toContain(
-        `::error file=CLAUDE.md::restates "${name}", whose one home is chrisgriffin/ops shared/agents/voice.md`,
-      )
-    },
-  )
-
-  it("skips, green and saying so, when the caller passes no budget", () => {
-    const r = run("", "x".repeat(50000))
-    expect(r.code).toBe(0)
-    expect(r.out).toContain("No claude_md_budget passed")
-  })
-
-  it("fails a budget that is not a number", () => {
-    const r = run("lots", "# short\n")
-    expect(r.code).toBe(1)
-    expect(r.out).toMatch(
-      /claude_md_budget must be a number of bytes, got 'lots'/,
-    )
-  })
-
-  it("skips a checkout with no CLAUDE.md", () => {
-    expect(run("2000", null).code).toBe(0)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// ops#1074 — the docs/ standard. The templates live in the operator's
-// shared docs; this step carries their manifest inline (a called workflow
-// cannot read another repo) and holds each doc the caller owes to it. The
-// templates' words stay in the operator, so every tree here is built from
-// the manifest's shape alone (title, block order), never their text.
-// ---------------------------------------------------------------------------
-describe("the Check docs/ step", () => {
-  const step = stepNamed("Check docs/")
-  const MANIFEST = JSON.parse(step.run.match(/^\s*const MANIFEST = (.*)$/m)[1])
-
-  const write = (dir, rel, text) => {
-    mkdirSync(dirname(join(dir, rel)), { recursive: true })
-    writeFileSync(join(dir, rel), text)
-  }
-  /** A checkout holding `files` ({ path: text }). */
-  function tree(files = {}) {
-    const dir = tmp("docs-standard-")
-    for (const [rel, text] of Object.entries(files)) write(dir, rel, text)
-    return dir
-  }
-  function check(dir, owed = "", extra = {}) {
-    return sh(step, dir, { EVENT: "", OWED: owed, ...extra })
-  }
-  /** docs/<name>.md in the template's shape: its title, then its blocks. */
-  function templated(name, fleetBody = "the template's words") {
-    const t = MANIFEST[name]
-    const blocks = t.blocks.map(
-      ([kind, id]) =>
-        `<!-- ${kind}:${id} -->\n${kind === "fleet" ? fleetBody : "Filled in."}\n<!-- /${kind}:${id} -->`,
-    )
-    return `${t.title}\n\n${blocks.join("\n\n")}\n`
-  }
-  const ADR = `---
-status: proposed
-date: 2026-09-22
----
-
-# ADR-001: Do it
-
-## Context
-
-Why.
-
-## Decision
-
-What.
-
-## Consequences
-
-So.
-`
-
-  it("reads what the caller owes from the input", () => {
-    expect(step.env.OWED).toBe("${{ inputs.docs_owed }}")
-    expect(step.env.EVENT).toBe("${{ github.event_name }}")
-  })
-
-  it("the manifest names the four templates a caller may owe, each with its path, title and blocks, and no wired hook (ops#2986)", () => {
-    expect(Object.keys(MANIFEST).sort()).toEqual([
-      "adr-index",
-      "architecture",
-      "releasing",
-      "testing",
-    ])
-    for (const name of ["adr-index", "architecture", "releasing", "testing"]) {
-      const t = MANIFEST[name]
-      expect(t.path).toMatch(/^docs\/.*\.md$/)
-      expect(t.title).toMatch(/^# /)
-      expect(t.skeleton).toMatch(/^[0-9a-f]{64}$/)
-      for (const b of t.blocks) {
-        expect(["fleet", "slot"]).toContain(b[0])
-        if (b[0] === "fleet") expect(b[2]).toMatch(/^[0-9a-f]{64}$/)
-      }
-    }
-  })
-
-  it("rejects a docs_owed entry that is not a fleet template", () => {
-    const r = check(tree(), "architecture roadmap")
-    expect(r.code).toBe(1)
-    expect(r.out).toMatch(
-      /docs_owed names 'roadmap', which is not a fleet doc template/,
-    )
-  })
-
-  it("refuses docs_owed: pr-form, no longer a doc a caller may owe (ops#2986)", () => {
-    for (const owed of [
-      "pr-form",
-      "architecture pr-form",
-      "pr-form  testing",
-    ]) {
-      const r = check(tree(), owed)
-      expect(r.code).toBe(1)
-      expect(r.out).toMatch(
-        /::error::docs_owed names 'pr-form', which is not a fleet doc template/,
-      )
-      expect(r.out).not.toMatch(/TypeError/)
-    }
-  })
-
-  it("passes a caller that owes nothing and has no docs/", () => {
-    const r = check(tree())
-    expect(r.out).not.toContain("::error")
-    expect(r.code).toBe(0)
-    expect(r.out).toContain("owes: nothing templated")
-  })
-
-  // The template's own words are the operator's (its shared docs); this
-  // repo holds only their hashes. The operator's suite lays real templates
-  // and proves a conforming tree passes; what is pinned here is each way a
-  // doc can differ from its template and what the step says about it.
-  const cases = [
-    [
-      "a missing owed doc",
-      {},
-      "testing",
-      "docs/testing.md",
-      /missing — this repo owes docs\/testing\.md/,
-    ],
-    [
-      "a doc whose first line is not the template title",
-      { "docs/testing.md": "# Tests\n\nWords.\n" },
-      "testing",
-      "docs/testing.md",
-      /the first line must be the template title `# Testing`/,
-    ],
-    [
-      "a doc with the template's blocks missing",
-      { "docs/testing.md": "# Testing\n\nWords.\n" },
-      "testing",
-      "docs/testing.md",
-      /blocks are \[\], the template's are \[slot:summary fleet:gate/,
-    ],
-    [
-      "a fixed block whose words differ from the template",
-      { "docs/testing.md": templated("testing", "Someone's own words.") },
-      "testing",
-      "docs/testing.md",
-      /fixed block fleet:gate differs from the fleet template/,
-    ],
-    [
-      "a slot still holding its prompt",
-      {
-        "docs/testing.md": templated("testing").replace(
-          "<!-- slot:adding -->\nFilled in.",
-          "<!-- slot:adding -->\nTODO(slot): say how a test is added",
-        ),
-      },
-      "testing",
-      "docs/testing.md",
-      /slot:adding is not filled/,
-    ],
-    [
-      "an unsorted block the docs sync could not place",
-      {
-        "docs/testing.md":
-          templated("testing") +
-          "\n<!-- unsorted -->\n\nAn old paragraph.\n\n<!-- /unsorted -->\n",
-      },
-      "testing",
-      "docs/testing.md",
-      /an unsorted block/,
-    ],
-    [
-      "a dated file under docs/",
-      { "docs/report-2026-01-01.md": "# Report\n" },
-      "",
-      "docs/report-2026-01-01.md",
-      /dated file/,
-    ],
-    [
-      "an upper-case filename",
-      { "docs/NOTES.md": "# Notes\n\nWhat it is for.\n" },
-      "",
-      "docs/NOTES.md",
-      /lower-case/,
-    ],
-    [
-      "a provenance line",
-      {
-        "docs/design.md":
-          "# Design\n\nWhat it is for.\n\nMoved here in #546.\n",
-      },
-      "",
-      "docs/design.md",
-      /provenance/,
-    ],
-    [
-      "a second title",
-      { "docs/design.md": "# Design\n\nOne.\n\n# Again\n" },
-      "",
-      "docs/design.md",
-      /exactly one/,
-    ],
-    [
-      "a doc with no title",
-      { "docs/design.md": "Just words.\n" },
-      "",
-      "docs/design.md",
-      /opens with its one `# ` title/,
-    ],
-    [
-      "an ADR named off the pattern",
-      { "docs/adr/first-decision.md": ADR },
-      "",
-      "docs/adr/first-decision.md",
-      /ADR-NNN-<kebab-slug>\.md/,
-    ],
-    [
-      "an ADR with no frontmatter",
-      { "docs/adr/ADR-001-do-it.md": ADR.replace(/^---[\s\S]*?---\n\n/, "") },
-      "",
-      "docs/adr/ADR-001-do-it.md",
-      /frontmatter/,
-    ],
-    [
-      "an ADR whose title number is not its filename's",
-      { "docs/adr/ADR-001-do-it.md": ADR.replace("# ADR-001:", "# ADR-002:") },
-      "",
-      "docs/adr/ADR-001-do-it.md",
-      /ADR-001: <title>/,
-    ],
-    [
-      "an ADR without ## Consequences",
-      {
-        "docs/adr/ADR-001-do-it.md": ADR.replace(
-          "## Consequences",
-          "## Afterwards",
-        ),
-      },
-      "",
-      "docs/adr/ADR-001-do-it.md",
-      /## Consequences/,
-    ],
-    [
-      "a superseded ADR naming no successor",
-      {
-        "docs/adr/ADR-001-do-it.md": ADR.replace(
-          "status: proposed",
-          "status: superseded",
-        ),
-      },
-      "",
-      "docs/adr/ADR-001-do-it.md",
-      /superseded-by/,
-    ],
-  ]
-
-  it.each(cases)(
-    "fails on %s, naming the file",
-    (_, files, owed, file, why) => {
-      const r = check(tree(files), owed)
-      expect(r.code).toBe(1)
-      const lines = r.out.split("\n").filter(l => l.includes(`file=${file}::`))
-      expect(lines.length).toBeGreaterThan(0)
-      expect(lines.some(l => why.test(l))).toBe(true)
-    },
-  )
-
-  it("passes a filled templated doc and a well-formed ADR", () => {
-    const r = check(
-      tree({
-        "docs/testing.md": templated("testing"),
-        "docs/adr/ADR-001-do-it.md": ADR,
-        "docs/design.md": "# Design\n\nIt is.\n\n```sh\n# a comment\n```\n",
-      }),
-    )
-    // `testing` is not owed here, so its fleet block's words are not held
-    // to the template's hash; everything else above is checked and passes.
-    expect(r.out).not.toContain("::error")
-    expect(r.code).toBe(0)
-  })
-
-  it("reports every failure in one run, not the first", () => {
-    const r = check(
-      tree({ "docs/a-2026-01-01.md": "# A\n", "docs/B.md": "# B\n" }),
-    )
-    expect(r.out.match(/::error/g)).toHaveLength(2)
-  })
-
-  // ops#1088: docs/architecture.md is living documentation. A PR that adds,
-  // removes or renames a directory changes what that doc describes, so it
-  // changes the doc too. Pull requests only; a caller that owes it. The
-  // doc itself is held to its template, whose words the operator has, so
-  // the green path is proven there; what is pinned here is the structure
-  // finding and when it fires.
-  describe("the structure check (ops#1088)", () => {
-    const STRUCTURE =
-      /file=docs\/architecture\.md::this PR changes the directory structure/
-    const git = (dir, ...args) =>
-      execFileSync(
-        "git",
-        ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
-        { cwd: dir, encoding: "utf8" },
-      )
-    /** One base commit holding src/ and docs/architecture.md; `change` makes the PR commit. */
-    function pr(
-      change,
-      { owed = "architecture", event = "pull_request" } = {},
-    ) {
-      const dir = tree({
-        "src/index.js": "export {}\n",
-        "docs/architecture.md": templated("architecture"),
-      })
-      git(dir, "init", "-q")
-      git(dir, "add", "-A")
-      git(dir, "commit", "-qm", "base")
-      change(dir)
-      git(dir, "add", "-A")
-      git(dir, "commit", "-qm", "pr")
-      return check(dir, owed, { EVENT: event })
-    }
-    const touchDoc = dir => {
-      const p = join(dir, "docs/architecture.md")
-      writeFileSync(
-        p,
-        readFileSync(p, "utf8").replace("Filled in.", "Filled in, updated."),
-      )
-    }
-
-    it("names an added directory when docs/architecture.md is untouched", () => {
-      const r = pr(dir => write(dir, "src/new-part/a.js", "export {}\n"))
-      expect(r.out).toMatch(STRUCTURE)
-      expect(r.out).toMatch(/added: src\/new-part/)
-    })
-
-    it("names a removed directory", () => {
-      const r = pr(dir => rmSync(join(dir, "src"), { recursive: true }))
-      expect(r.out).toMatch(/removed: src/)
-    })
-
-    it("stays quiet when docs/architecture.md changes too", () => {
-      const r = pr(dir => {
-        write(dir, "src/new-part/a.js", "export {}\n")
-        touchDoc(dir)
-      })
-      expect(r.out).not.toMatch(STRUCTURE)
-    })
-
-    it("ignores test, fixture, docs, specs, public and dot directories", () => {
-      const r = pr(dir => {
-        write(dir, "__tests__/fixtures/x/a.json", "{}\n")
-        write(dir, "test/unit/a.test.js", "\n")
-        write(dir, "specs/001-x/spec.md", "# Spec\n")
-        write(dir, "docs/guides/how.md", "# How\n\nIt is.\n")
-        write(dir, "public/images/x/hero.png", "png\n")
-        write(dir, ".vscode/settings.json", "{}\n")
-      })
-      expect(r.out).not.toMatch(STRUCTURE)
-    })
-
-    it("stays quiet for a PR that only edits files", () => {
-      const r = pr(dir => write(dir, "src/index.js", "export const a = 1\n"))
-      expect(r.out).not.toMatch(STRUCTURE)
-    })
-
-    it("does not run for a caller that does not owe architecture, or outside a pull_request", () => {
-      const add = dir => write(dir, "src/new-part/a.js", "export {}\n")
-      expect(pr(add, { owed: "testing" }).out).not.toMatch(STRUCTURE)
-      expect(pr(add, { event: "push" }).out).not.toMatch(STRUCTURE)
-    })
+  it("pastes no rule list, manifest or docs check into the body", () => {
+    const text = readFileSync(WORKFLOW, "utf8")
+    expect(text).not.toMatch(/const (RULES|MANIFEST)|node --input-type/)
   })
 })

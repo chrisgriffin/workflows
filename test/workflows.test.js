@@ -9,7 +9,15 @@
  * every GitHub-owned action). What a body's shell does is pinned beside it in
  * the other suites.
  */
-const { readFileSync, readdirSync } = require("fs")
+const {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} = require("fs")
+const { spawnSync } = require("child_process")
+const { tmpdir } = require("os")
 const { join } = require("path")
 const yaml = require("js-yaml")
 
@@ -25,7 +33,6 @@ const BODIES = [
   "_reusable-claude-mention.yml",
   "_reusable-create-github-release.yml",
   "_reusable-evaluator-gate.yml",
-  "_reusable-merge-sweep.yml",
   "_reusable-node-ci.yml",
   "_reusable-release-pr.yml",
   "_reusable-sync-main-to-develop.yml",
@@ -67,41 +74,134 @@ describe("every _reusable-*.yml is a workflow_call body", () => {
   })
 })
 
-// ops#1164 — one gate job is the loop's only dispatcher: no draft toggle, no
-// label, no Slack post. It runs the gate script through the pr-loop-gate
-// action, which clones chrisgriffin/ops for it (ADR-017 there).
-describe("_reusable-evaluator-gate.yml — one job running the gate action", () => {
+// ops#1164, ops#3015 part 5 — the gate runs on five events and no other: a
+// PR event, a dispatch naming the PR (a Routine's answer, the clock), a
+// finished CI run, the owner's `/autofix`, and a push to the PRs' base.
+describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
   const gate = load("_reusable-evaluator-gate.yml")
+  const cond = gate.jobs.gate.if
+  const resolve = gate.jobs.gate.steps.find(s => s.id === "prs")
+
+  /** Run the resolve step's shell with these env values. */
+  function resolveFor(env) {
+    const out = join(mkdtempSync(join(tmpdir(), "gate-prs-")), "out")
+    writeFileSync(out, "")
+    const r = spawnSync("bash", ["-e", "-c", resolve.run], {
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, ...env },
+      encoding: "utf8",
+    })
+    return {
+      code: r.status,
+      out: r.stdout + r.stderr,
+      prs: readFileSync(out, "utf8").trim(),
+    }
+  }
+
+  it("is two jobs: the gate, and the fan-out after a push", () => {
+    expect(Object.keys(gate.jobs)).toEqual(["gate", "fan-out"])
+    expect(gate.jobs["fan-out"].if).toBe("github.event_name == 'push'")
+  })
+
+  it("acts on exactly the four PR-naming events, and a loop comment edit is none of them", () => {
+    const events = [...cond.matchAll(/github\.event_name == '([a-z_]+)'/g)].map(
+      m => m[1],
+    )
+    expect(events).toEqual([
+      "pull_request",
+      "workflow_dispatch",
+      "workflow_run",
+      "issue_comment",
+    ])
+    expect(cond).not.toContain("<!-- pr-loop ")
+    expect(cond).not.toContain("sender.login")
+  })
 
   it("skips a draft's pull_request events but converted_to_draft, and only those (workflows#48)", () => {
-    const cond = gate.jobs.gate.if
-    // converted_to_draft runs the gate's draft branch, which supersedes a
-    // working Evaluator block and sets the status to pending (ops#1579).
-    const draftClause =
-      /\(github\.event\.pull_request\.draft == false \|\|\s*github\.event\.action == 'converted_to_draft'\)/
+    // converted_to_draft runs the gate's draft branch, which sets the
+    // status to pending (ops#1579).
     expect(cond).toMatch(
-      new RegExp(
-        "github\\.event_name == 'pull_request' &&\\s*" + draftClause.source,
-      ),
+      /github\.event_name == 'pull_request' &&\s*\(github\.event\.pull_request\.draft == false \|\|\s*github\.event\.action == 'converted_to_draft'\)/,
     )
     expect(cond.match(/draft == false/g)).toHaveLength(1)
     expect(cond.match(/converted_to_draft/g)).toHaveLength(1)
   })
 
-  it("this repo's build / ci skips a draft and still runs on push (workflows#48)", () => {
-    expect(load("build-check.yml").jobs.ci.if).toBe(
-      "github.event_name == 'push' || github.event.pull_request.draft == false",
+  it("a pull request runs it only from a branch of the same repo, never a release head", () => {
+    expect(cond).toMatch(
+      /github\.event\.pull_request\.head\.repo\.full_name == github\.repository &&\s*!startsWith\(github\.event\.pull_request\.head\.ref, 'release\/'\)/,
     )
   })
 
-  it("one job, one step: the pr-loop-gate action at develop, with both fire tokens, the token that reads the script, and the user token that resolves a thread", () => {
-    expect(Object.keys(gate.jobs)).toEqual(["gate"])
-    expect(gate.jobs.gate.steps).toHaveLength(1)
-    const [step] = gate.jobs.gate.steps
-    expect(step.uses).toBe(
+  it("a finished CI run runs it only for a run that names a PR, never a release head", () => {
+    expect(cond).toMatch(
+      /github\.event_name == 'workflow_run' &&\s*github\.event\.workflow_run\.pull_requests\[0\] &&\s*!startsWith\(github\.event\.workflow_run\.head_branch, 'release\/'\)/,
+    )
+  })
+
+  it("a comment runs it only for the owner's /autofix on a PR, never on an issue", () => {
+    const clause = cond.slice(
+      cond.indexOf("github.event_name == 'issue_comment'"),
+    )
+    expect(clause).toContain("github.event.issue.pull_request &&")
+    expect(clause).toContain("github.event.action == 'created'")
+    expect(clause).toContain(
+      "github.event.comment.author_association == 'OWNER'",
+    )
+    expect(clause).toContain(
+      "startsWith(github.event.comment.body, '/autofix')",
+    )
+    expect(clause).toContain(
+      "!startsWith(github.event.comment.body, '/autofix:')",
+    )
+  })
+
+  it("an /autofix on an issue resolves no PR either, so nothing is gated", () => {
+    // The job's `if` keeps it out; the step would refuse it too.
+    const r = resolveFor({ EVENT: "issues", ISSUE_NUMBER: "7" })
+    expect(r.code).toBe(1)
+    expect(r.prs).toBe("")
+  })
+
+  it.each([
+    ["pull_request", { PR_NUMBER: "12" }, "12"],
+    ["workflow_dispatch", { DISPATCH_PR: "34" }, "34"],
+    ["workflow_run", { RUN_PRS: "5 6" }, "5 6"],
+    ["issue_comment", { ISSUE_NUMBER: "78" }, "78"],
+  ])("resolves a %s event's PRs into GATE_PRS", (event, env, prs) => {
+    const r = resolveFor({ EVENT: event, ...env })
+    expect(r.code).toBe(0)
+    expect(r.prs).toBe(`prs=${prs}`)
+  })
+
+  it.each([["12; rm -rf /"], ["0"], ["abc"], [""]])(
+    "refuses a dispatch whose pr is not a PR number: %j",
+    pr => {
+      const r = resolveFor({ EVENT: "workflow_dispatch", DISPATCH_PR: pr })
+      expect(r.code).toBe(1)
+      expect(r.out).toMatch(/::error::/)
+      expect(r.prs).toBe("")
+    },
+  )
+
+  it("reads every event field as env, never interpolated into the shell", () => {
+    expect(resolve.run).not.toMatch(/\$\{\{/)
+    expect(resolve.env).toEqual({
+      EVENT: "${{ github.event_name }}",
+      PR_NUMBER: "${{ github.event.pull_request.number }}",
+      DISPATCH_PR: "${{ github.event.inputs.pr }}",
+      RUN_PRS:
+        "${{ join(github.event.workflow_run.pull_requests.*.number, ' ') }}",
+      ISSUE_NUMBER: "${{ github.event.issue.number }}",
+    })
+  })
+
+  it("runs the pr-loop-gate action at develop with the resolved PRs, both fire tokens, the token that reads the script, and the user token that resolves a thread", () => {
+    const steps = gate.jobs.gate.steps
+    expect(steps).toHaveLength(2)
+    expect(steps[1].uses).toBe(
       "chrisgriffin/workflows/.github/actions/pr-loop-gate@develop",
     )
-    expect(step.with).toEqual({
+    expect(steps[1].with).toEqual({
       "github-token": "${{ github.token }}",
       "evaluator-fire-token": "${{ secrets.EVALUATOR_FIRE_TOKEN }}",
       "autofix-fire-token": "${{ secrets.AUTOFIX_FIRE_TOKEN }}",
@@ -111,45 +211,23 @@ describe("_reusable-evaluator-gate.yml — one job running the gate action", () 
         "${{ secrets.OPS_GH_TOKEN || (github.repository == 'chrisgriffin/ops' && secrets.TARGET_TOKEN || '') }}",
       // ops#1919: only a user token may resolve a review thread.
       "target-token": "${{ secrets.TARGET_TOKEN }}",
+      prs: "${{ steps.prs.outputs.prs }}",
     })
   })
 
-  it("a pull request runs it only from a branch of the same repo, never a release head", () => {
-    // A fork PR runs with no secrets and a read-only token: skipped, the
-    // check-run completes and the `Evaluator` status is simply never posted.
-    // A release head never wakes the gate (ops#1372): the Release PR job
-    // posts that status itself.
-    expect(gate.jobs.gate.if).toMatch(
-      /github\.event_name == 'pull_request' &&\s*\(github\.event\.pull_request\.draft == false \|\|\s*github\.event\.action == 'converted_to_draft'\) &&\s*github\.event\.pull_request\.head\.repo\.full_name == github\.repository &&\s*!startsWith\(github\.event\.pull_request\.head\.ref, 'release\/'\)/,
-    )
-  })
-
-  // workflows#42 — two runs for one PR seconds apart (a push and its loop
-  // comment edit) both read a thread before either replied, and both replied.
-  // One group per caller repo and PR: the second run waits, then sees the
-  // first's reply. Never cancel in progress: a cancelled run stops mid-write.
-  // workflows#66: `queue: max`, or a third event cancels the waiting run and
-  // a `pull_request` run's check stays cancelled on the head.
+  // workflows#42 — two runs for one PR seconds apart both read a thread
+  // before either replied, and both replied. One group per caller repo and
+  // PR, whichever event named it: the second run waits. Never cancel in
+  // progress. workflows#66: `queue: max`, or a third event cancels the
+  // waiting run.
   it("runs one gate per PR at a time, queueing every next run rather than cancelling (workflows#42, workflows#66)", () => {
     expect(gate.jobs.gate.concurrency).toEqual({
       group:
-        "evaluator-gate-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}",
+        "evaluator-gate-${{ github.repository }}-${{ github.event.pull_request.number || github.event.inputs.pr || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}",
       "cancel-in-progress": false,
       queue: "max",
     })
     expect(gate.concurrency).toBeUndefined()
-  })
-
-  it("a comment runs it only for a loop comment from a routine, or an owner's /autofix", () => {
-    const cond = gate.jobs.gate.if
-    expect(cond).toContain(
-      "contains(github.event.comment.body, '<!-- pr-loop ')",
-    )
-    expect(cond).toContain("github.event.sender.login == 'claude[bot]'")
-    expect(cond).toContain("github.event.comment.author_association == 'OWNER'")
-    expect(cond).toContain(
-      "!startsWith(github.event.comment.body, '/autofix:')",
-    )
   })
 
   it("no draft toggle, no label, no Slack; the user token reaches only the gate's target-token input", () => {
@@ -159,29 +237,160 @@ describe("_reusable-evaluator-gate.yml — one job running the gate action", () 
     )
     // The owner's RELEASE_PR_TOKEN never reaches the gate (workflows#21).
     expect(text).not.toMatch(/SLACK_|RELEASE_PR_TOKEN|labels\/autofix/)
-    // ops#1919: the gate replies on inline finding threads and resolves them
-    // with a user token, since the Actions token may not resolve a thread
-    // (ops#1914). Those writes are review-comment and GraphQL events, which
-    // start no gate run, so the loop still cannot trigger itself. The
-    // token goes nowhere else: no step of its own, no other env.
-    expect(text).toMatch(/target-token: \$\{\{ secrets\.TARGET_TOKEN \}\}/)
     // ops's TARGET_TOKEN stands in for both: once in ops-token, once in
     // target-token, and nowhere else.
-    const targetUses = text.match(/secrets\.TARGET_TOKEN\b/g) || []
-    expect(targetUses).toHaveLength(2)
-    expect(text).toContain(
-      "ops-token: ${{ secrets.OPS_GH_TOKEN || (github.repository == 'chrisgriffin/ops' && secrets.TARGET_TOKEN || '') }}",
-    )
+    expect(text.match(/secrets\.TARGET_TOKEN\b/g) || []).toHaveLength(2)
     expect(FILES).not.toContain("_reusable-evaluator-autofix.yml")
   })
 
-  it("grants exactly what the gate writes, and every caller's ceiling must cover it", () => {
-    expect(gate.permissions).toEqual({
+  it("each job grants exactly what it writes, and nothing is granted workflow-wide", () => {
+    expect(gate.permissions).toBeUndefined()
+    expect(gate.jobs.gate.permissions).toEqual({
       contents: "read",
       issues: "write",
       "pull-requests": "write",
       statuses: "write",
     })
+    expect(gate.jobs["fan-out"].permissions).toEqual({
+      actions: "write",
+      "pull-requests": "read",
+    })
+  })
+
+  // A push names no PR: each open, ready, same-repo PR on the pushed base
+  // gets a dispatch of the caller's own stub at its default branch, so it
+  // is gated in its own group. Run with a stub `gh` on PATH.
+  describe("the fan-out after a push", () => {
+    const step = gate.jobs["fan-out"].steps[0]
+
+    function fanOut({ prs = "3\n9", runExit = 0 } = {}) {
+      const dir = mkdtempSync(join(tmpdir(), "gate-fan-out-"))
+      const calls = join(dir, "calls")
+      writeFileSync(calls, "")
+      writeFileSync(
+        join(dir, "gh"),
+        `#!/usr/bin/env bash
+echo "$*" >> "${calls}"
+if [ "$1" = api ]; then printf '${prs}'; exit 0; fi
+exit ${runExit}
+`,
+      )
+      chmodSync(join(dir, "gh"), 0o755)
+      const r = spawnSync("bash", ["-e", "-c", step.run], {
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          REPO: "chrisgriffin/token-atlas",
+          BASE: "develop",
+          DEFAULT_BRANCH: "develop",
+          WORKFLOW_REF:
+            "chrisgriffin/token-atlas/.github/workflows/evaluator-gate.yml@refs/heads/develop",
+        },
+        encoding: "utf8",
+      })
+      return {
+        code: r.status,
+        out: r.stdout + r.stderr,
+        calls: readFileSync(calls, "utf8").trim().split("\n"),
+      }
+    }
+
+    it("lists the open PRs on the pushed base, leaving out drafts, forks and release heads", () => {
+      const [list] = fanOut().calls
+      expect(list).toMatch(
+        /^api --paginate repos\/chrisgriffin\/token-atlas\/pulls\?state=open&base=develop&per_page=100 --jq /,
+      )
+      expect(list).toContain("select(.draft | not)")
+      expect(list).toContain(
+        "select(.head.repo.full_name == .base.repo.full_name)",
+      )
+      expect(list).toContain('select(.head.ref | startswith("release/") | not)')
+    })
+
+    it("dispatches the caller's own stub once per PR, at the default branch", () => {
+      const r = fanOut()
+      expect(r.code).toBe(0)
+      expect(r.calls.slice(1)).toEqual([
+        "workflow run evaluator-gate.yml --repo chrisgriffin/token-atlas --ref develop -f pr=3",
+        "workflow run evaluator-gate.yml --repo chrisgriffin/token-atlas --ref develop -f pr=9",
+      ])
+    })
+
+    it("with no open PR, dispatches nothing and passes", () => {
+      const r = fanOut({ prs: "" })
+      expect(r.code).toBe(0)
+      expect(r.calls).toHaveLength(1)
+      expect(r.out).toContain("No open PR on develop.")
+    })
+
+    it("a refused dispatch still tries every other PR, then fails the job", () => {
+      const r = fanOut({ runExit: 1 })
+      expect(r.code).toBe(1)
+      expect(r.calls).toHaveLength(3)
+      expect(r.out.match(/::error::Could not start the gate/g)).toHaveLength(2)
+    })
+
+    it("dispatches with the Actions token and reads the event as env", () => {
+      expect(step.run).not.toMatch(/\$\{\{/)
+      expect(step.env).toEqual({
+        GH_TOKEN: "${{ github.token }}",
+        REPO: "${{ github.repository }}",
+        BASE: "${{ github.ref_name }}",
+        DEFAULT_BRANCH: "${{ github.event.repository.default_branch }}",
+        WORKFLOW_REF: "${{ github.workflow_ref }}",
+      })
+    })
+  })
+})
+
+// This repo's stub is the shape every caller's generated stub takes: the
+// five events, and the ceiling both jobs need.
+describe("evaluator-gate.yml — this repo's stub", () => {
+  const stub = load("evaluator-gate.yml")
+
+  it("listens on the five events and no other, with no loop comment edit", () => {
+    expect(stub.on).toEqual({
+      pull_request: {
+        types: [
+          "opened",
+          "reopened",
+          "ready_for_review",
+          "converted_to_draft",
+          "synchronize",
+        ],
+      },
+      workflow_dispatch: {
+        inputs: {
+          pr: {
+            description: "The pull request to gate.",
+            required: true,
+            type: "string",
+          },
+        },
+      },
+      workflow_run: { workflows: ["build"], types: ["completed"] },
+      issue_comment: { types: ["created"] },
+      push: { branches: ["develop"] },
+    })
+  })
+
+  it("names this repo's CI workflow as the finished run", () => {
+    expect(load("build-check.yml").name).toBe("build")
+  })
+
+  it("grants the union of the body's two jobs", () => {
+    expect(stub.permissions).toEqual({
+      actions: "write",
+      contents: "read",
+      issues: "write",
+      "pull-requests": "write",
+      statuses: "write",
+    })
+  })
+
+  it("this repo's build / ci skips a draft and still runs on push (workflows#48)", () => {
+    expect(load("build-check.yml").jobs.ci.if).toBe(
+      "github.event_name == 'push' || github.event.pull_request.draft == false",
+    )
   })
 })
 
@@ -221,37 +430,20 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
       TARGET_TOKEN: "${{ inputs.target-token }}",
       // #59, ops#2996: the script starts ops's sweep for the PR's event.
       OPS_TOKEN: "${{ inputs.ops-token }}",
+      // The PRs the body resolved; empty from a frozen `v1` body.
+      GATE_PRS: "${{ inputs.prs }}",
     })
     expect(a.inputs["target-token"].required).toBe(false)
+    expect(a.inputs.prs).toMatchObject({ required: false, default: "" })
   })
 })
 
-// ops#1268 — a merge into a repo's base dispatches ops's conflict sweep at
-// once; the 20-minute cron is the backstop. The call lives once, in the
-// composite action (ops#1372): the Release PR body runs it on a push, and the
-// merge-sweep body runs it for a repo with no Release PR.
+// The dispatch-sweep action is run at `develop` by the frozen `v1` Release
+// PR, merge-sweep and CI bodies, so it stays until no caller is on `v1`; no
+// body here calls it any more (test/dispatch-sweep.test.js runs its shell).
 describe("the sweep dispatch", () => {
-  it("the dispatch-sweep composite runs stale-grade-sweep.yml on chrisgriffin/ops with its token", () => {
-    const a = action("dispatch-sweep")
-    expect(a.runs.using).toBe("composite")
-    const step = a.runs.steps.find(s => s.run?.includes("gh workflow run"))
-    expect(step.run).toMatch(
-      /gh workflow run stale-grade-sweep\.yml[\s\\]+--repo chrisgriffin\/ops[\s\\]+--ref develop/,
-    )
-    expect(step.env.GH_TOKEN).toBe("${{ inputs.token }}")
-  })
-
-  it("_reusable-merge-sweep.yml is one job that uses the composite with the dispatch token", () => {
-    const wf = load("_reusable-merge-sweep.yml")
-    const jobs = Object.values(wf.jobs)
-    expect(jobs).toHaveLength(1)
-    const step = jobs[0].steps.find(s => s.uses?.includes("dispatch-sweep"))
-    expect(step.uses).toBe(
-      "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
-    )
-    expect(step.with.token).toBe(
-      "${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}",
-    )
+  it("no workflow here calls dispatch-sweep", () => {
+    for (const f of FILES) expect(read(f)).not.toContain("dispatch-sweep")
   })
 })
 
@@ -259,9 +451,6 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
   test.each([
     ["evaluator-gate.yml", "_reusable-evaluator-gate.yml"],
     ["claude-mention.yml", "_reusable-claude-mention.yml"],
-    ["release-pr.yml", "_reusable-release-pr.yml"],
-    ["create-github-release.yml", "_reusable-create-github-release.yml"],
-    ["sync-main-to-develop.yml", "_reusable-sync-main-to-develop.yml"],
   ])(
     "%s uses chrisgriffin/workflows/.github/workflows/%s@develop",
     (stub, body) => {
@@ -294,10 +483,17 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
     },
   )
 
-  it("create-github-release.yml moves the floating major tag, the thing a caller's @v1 resolves", () => {
-    expect(load("create-github-release.yml").jobs.release.with).toMatchObject({
-      floating_major_tag: true,
-    })
+  // Decision 2 of the plan (ops#3015): develop is this repo's live branch,
+  // and nothing here cuts a release, so `v1` stays where it is for the
+  // callers still on it.
+  it("cuts no release: no release, create-release or sync stub, no changelog", () => {
+    expect(FILES).toEqual([
+      ...BODIES,
+      "build-check.yml",
+      "claude-mention.yml",
+      "evaluator-gate.yml",
+    ])
+    expect(() => readFileSync(join(ROOT, "CHANGELOG.md"))).toThrow()
   })
 
   // A plain job's check-run is the job name alone, never `<workflow> / <job>`;

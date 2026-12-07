@@ -1,0 +1,137 @@
+[
+  {
+    "name": "dates are Pacific",
+    "home": "shared/agents/readme.md",
+    "section": "Dates & time",
+    "pattern": "America\\/Los_Angeles"
+  },
+  {
+    "name": "GitHub comments use plain refs, never a closing keyword",
+    "home": "shared/agents/issue-filing.md",
+    "section": "Outbound + trail",
+    "pattern": "closes\\/fixes\\/resolves|plain `#N`"
+  },
+  {
+    "name": "every PR body closes its issue by keyword",
+    "home": "shared/agents/issue-filing.md",
+    "section": "Outbound + trail",
+    "pattern": "Fixes #N|keyword against a bare|closes nothing"
+  },
+  {
+    "name": "the closing-keyword rule's machine PRs are listed once",
+    "home": "shared/agents/issue-filing.md",
+    "section": "Outbound + trail",
+    "pattern": "sync-conflict PRs|`figma-sync/` head"
+  },
+  {
+    "name": "commits are Conventional Commits",
+    "home": "shared/agents/issue-filing.md",
+    "section": "Outbound + trail",
+    "pattern": "Conventional Commits"
+  },
+  {
+    "name": "board work is claimed on the issue first",
+    "home": "shared/agents/issue-filing.md",
+    "section": "Outbound + trail",
+    "pattern": "claimed-by <session kind>|younger than 4 hours"
+  },
+  {
+    "name": "never force-push",
+    "home": "shared/agents/readme.md",
+    "section": "Write-scope",
+    "pattern": "force-push|push --force",
+    "flags": "i"
+  },
+  {
+    "name": "never skip a hook",
+    "home": "shared/agents/readme.md",
+    "section": "Write-scope",
+    "pattern": "no-verify"
+  },
+  {
+    "name": "never auto-merge",
+    "home": "shared/agents/readme.md",
+    "section": "Write-scope",
+    "pattern": "auto-merge",
+    "flags": "i"
+  },
+  {
+    "name": "no destructive git",
+    "home": "shared/agents/readme.md",
+    "section": "Write-scope",
+    "pattern": "reset --hard"
+  },
+  {
+    "name": "findings: blocking or not",
+    "home": "shared/agents/prompts-evaluator.md",
+    "section": "Findings: blocking or not",
+    "pattern": "can't or shouldn't fix|\\*\\*Non-blocking\\*\\*: typos"
+  },
+  {
+    "name": "a restatement is blocking",
+    "home": "shared/agents/prompts-evaluator.md",
+    "section": "Findings: blocking or not",
+    "pattern": "restates where it already has a home"
+  },
+  {
+    "name": "a PR opens ready for review",
+    "home": "shared/agents/readme.md",
+    "section": "Write-scope",
+    "pattern": "never draft|never as a draft",
+    "flags": "i"
+  },
+  {
+    "name": "a branch is the Spec Kit branch; no repo sets its own prefix",
+    "home": "shared/agents/build.md",
+    "section": "The act path",
+    "pattern": "Branch prefixes|`(?:feat|fix|claude)/(?:`|<)"
+  },
+  {
+    "name": "every work request starts as a spec",
+    "home": "shared/agents/build.md",
+    "section": "The act path",
+    "pattern": "[Ee]very work request (?:goes through|runs|starts as)"
+  },
+  {
+    "name": "a Done means line is marked **Runnable:**",
+    "home": "shared/agents/issue-filing.md",
+    "section": "Title and body",
+    "pattern": "command plus (?:its |an )?expected result"
+  },
+  {
+    "name": "a Slack reference links what the run read",
+    "home": "shared/agents/readme.md",
+    "section": "Channels (Slack: delivery + one DM inbox)",
+    "pattern": "[Ll]ink what you read|never a bare `#N`|named without a link|named as a link from memory"
+  },
+  {
+    "name": "a Routine reaches GitHub by repo-scoped REST",
+    "home": "shared/agents/readme.md",
+    "section": "GitHub access by surface",
+    "pattern": "search/\\*.{0,40}403|host actually has|CLI is (?:\\*\\*)?not installed"
+  },
+  {
+    "name": "Fable-plan-required never pairs with Ready in one pass",
+    "home": "shared/agents/routing.md",
+    "section": "Fable-plan-required",
+    "pattern": "Fable-plan-required` (?:and|with) `Status=Ready` in the same pass"
+  },
+  {
+    "name": "the AI tells are listed once",
+    "home": "shared/agents/ai-tells.md",
+    "section": "The tells",
+    "pattern": "Rhythm triplets|Over-precise incidental counts|Abstract -ing tails"
+  },
+  {
+    "name": "Chris's voice is written once",
+    "home": "shared/agents/voice.md",
+    "section": "Every surface",
+    "pattern": "Chris should never have to say|American English\\*\\* in everything the fleet writes|No rah-rah positivity"
+  },
+  {
+    "name": "a rejected phrase never comes back reworded",
+    "home": "shared/agents/voice.md",
+    "section": "Chris's own words",
+    "pattern": "A rejected phrase never comes back reworded"
+  }
+]
