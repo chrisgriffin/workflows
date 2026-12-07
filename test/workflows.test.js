@@ -324,7 +324,9 @@ echo ${draft}
 
   it("each job grants exactly what it writes, and nothing is granted workflow-wide", () => {
     expect(gate.permissions).toBeUndefined()
+    // The gate reads each PR's check runs (chrisgriffin/ops#3080).
     expect(gate.jobs.gate.permissions).toEqual({
+      checks: "read",
       contents: "read",
       issues: "write",
       "pull-requests": "write",
@@ -549,6 +551,7 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
   it("grants the union of the body's two jobs", () => {
     expect(stub.permissions).toEqual({
       actions: "write",
+      checks: "read",
       contents: "read",
       issues: "write",
       "pull-requests": "write",
