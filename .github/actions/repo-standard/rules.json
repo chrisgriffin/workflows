@@ -27,7 +27,7 @@
     "name": "commits are Conventional Commits",
     "home": "shared/agents/issue-filing.md",
     "section": "Outbound + trail",
-    "pattern": "Conventional Commits"
+    "pattern": "(?:[Cc]ommits|[Mm]essages|[Ss]ubjects)\\*{0,2} (?:are|follow|use) Conventional Commits"
   },
   {
     "name": "an issue is claimed by its assignee",

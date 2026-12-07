@@ -121,6 +121,23 @@ describe("check-rules.mjs", () => {
     expect(RULES.filter(r => r.home === rule.home)).toEqual([rule])
   })
 
+  it("passes the action's own templates, so a fixed block a caller cannot edit never restates a rule", () => {
+    const r = node("check-rules.mjs", ACTION, { PATHS: "templates" })
+    expect(r.out).not.toContain("::error")
+    expect(r.code).toBe(0)
+  })
+
+  it("holds a template's mention of Conventional Commits apart from the rule that commits are them", () => {
+    const conv = RULES.find(r => r.name === "commits are Conventional Commits")
+    const marker = new RegExp(conv.pattern, conv.flags)
+    expect(
+      marker.test("- **Commits** are Conventional Commits, one change each."),
+    ).toBe(true)
+    expect(
+      marker.test("version from the Conventional Commits since the last tag"),
+    ).toBe(false)
+  })
+
   it("skips, green and saying so, when the caller names no paths", () => {
     const r = run("", { "notes/a.md": stated })
     expect(r.code).toBe(0)
