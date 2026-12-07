@@ -25,8 +25,8 @@ TODO(slot): one sentence — what a release of this repo produces, and where it 
    `sync/main-to-develop-*` PR instead, for a human to merge.
 
 All three files are thin stubs calling the shared release workflows in the
-public chrisgriffin/workflows repo, pinned at `v1`, so every repo in the fleet
-releases the same way.
+public chrisgriffin/workflows repo, called at its `develop` branch, so every
+repo in the fleet releases the same way.
 
 ## Versioning
 

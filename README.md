@@ -29,41 +29,24 @@ written `@v1` runs exactly what it ran before. The `v1` bodies call the
 `pr-loop-gate` and `dispatch-sweep` actions at `develop`, so both keep
 working for them until the last caller moves.
 
-### The caller changes the registry generates
+### The stubs every caller carries
 
-The operator's registry (part 2 of the plan) writes every caller's stubs. For
-each repo it changes, in one PR per repo:
+`.github/workflows/evaluator-gate.yml` is the gate stub every repo carries,
+byte for byte but for two lines that are the repo's own. The operator's
+registry generates each repo's copy from this file:
 
-1. Every `uses:` of a body here moves from `@v1` to `@develop`.
-2. `evaluator-gate.yml` listens on the gate's five events, exactly as this
-   repo's own stub does: `pull_request` (as today; ops adds `edited`),
-   `workflow_dispatch` with a required string input `pr`, `workflow_run`
-   `completed` on every CI workflow of the repo, by its `name:` (`Build
-Check` in most repos, `Build check` in ops, `CI` in design-delta, plus
-   `Storybook Check` and `Init Check` where a repo has them; `build` here),
-   `issue_comment` `created` only, and `push` to `develop`. It grants
-   `actions: write` beside its four other scopes.
-3. `release-pr.yml` passes `RELEASE_PR_TOKEN` (and `NODE_AUTH_TOKEN` where
-   it did) only: the body no longer declares `OPS_GH_TOKEN` or
-   `TARGET_TOKEN`, and a stub that passes an undeclared secret fails at
-   startup.
-4. Every `_reusable-node-ci.yml` call passes `NODE_AUTH_TOKEN` at most, for
-   the same reason (none passes `OPS_GH_TOKEN` today).
-5. workstation's `merge-sweep.yml` is deleted: the gate's `push` event does
-   its job.
-6. ops's own `release-pr.yml`, `create-github-release.yml` and
-   `sync-main-to-develop.yml` are deleted, as here (decision 2).
+- `workflows: [build]` lists the `name:` of each of the repo's CI workflows
+  (`build` here).
+- A repo whose gate replies with a `cgio-agent` token adds
+  `TARGET_TOKEN: ${{ secrets.<its secret> }}` as the last line under
+  `secrets:`, at the same indent; this repo passes none, because its
+  `RELEASE_PR_TOKEN` holds the owner's token until
+  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it (the
+  gate's section below).
 
-The order: the operator's PR reconciler (which reads `GATE_PRS` and still
-reads a `v1` body's events) merges first, then this repo's change,
-then each repo's regenerated stubs. ops's own stub moves only in the ops PR
-that deletes `compareInline()` from `repo/check-public-workflows.mjs` and its
-copies of `repo/single-source.json`, `repo/check-docs.mjs`,
-`repo/sync-docs.mjs` and `shared/docs/`, whose one home is now
-`.github/actions/repo-standard/`: `compareInline()` reads the CI body at the
-ref ops's stub calls, and at `develop` that body pastes nothing. When no stub
-names `@v1`, the `dispatch-sweep` action and the reconciler's `v1` event
-fallback go.
+Every other stub calls its body at `develop` and passes by name only the
+secrets that body declares (each body's section below): a name it does not
+declare fails the run at startup with zero jobs.
 
 Every GitHub-owned action the bodies use is pinned to a full commit SHA with
 its version in a trailing comment; bump the SHA and the comment together.
@@ -134,42 +117,15 @@ queues up to 100 waiting runs, first in first out
   inline finding threads and resolves them with (ops#1919). Without it the
   thread stays open. Never pass an owner's token there: the gate would not
   know its reply as its own and would post it again on every run, and each
-  reply would wake the `@claude` responder. The stub below passes the
-  repo's `RELEASE_PR_TOKEN` under that key, which is right only where that
-  secret holds the `cgio-agent` token; here and in token-atlas it holds the
-  owner's until [#21](https://github.com/chrisgriffin/workflows/issues/21)
-  resets it, so leave the line out there until then.
-- The stub grants `actions: write` (the fan-out's dispatches),
-  `contents: read`, `issues: write`, `pull-requests: write`,
-  `statuses: write`, and listens on the five events:
-
-```yaml
-on:
-  pull_request:
-    types: [opened, reopened, ready_for_review, converted_to_draft, synchronize]
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: The pull request to gate.
-        required: true
-        type: string
-  workflow_run:
-    workflows: [build]
-    types: [completed]
-  issue_comment:
-    types: [created]
-  push:
-    branches: [develop]
-
-jobs:
-  evaluator:
-    uses: chrisgriffin/workflows/.github/workflows/_reusable-evaluator-gate.yml@develop
-    secrets:
-      EVALUATOR_FIRE_TOKEN: ${{ secrets.EVALUATOR_FIRE_TOKEN }}
-      AUTOFIX_FIRE_TOKEN: ${{ secrets.AUTOFIX_FIRE_TOKEN }}
-      OPS_GH_TOKEN: ${{ secrets.OPS_GH_TOKEN }}
-      TARGET_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
-```
+  reply would wake the `@claude` responder. A stub passes the repo's
+  `RELEASE_PR_TOKEN` under that key only where that secret holds the
+  `cgio-agent` token; here and in token-atlas it holds the owner's until
+  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it, so
+  leave the line out there until then.
+- The stub, `.github/workflows/evaluator-gate.yml` (§ The stubs every caller
+  carries), grants `actions: write` (the fan-out's dispatches),
+  `contents: read`, `issues: write`, `pull-requests: write` and
+  `statuses: write`, and listens on the five events.
 
 ## `_reusable-claude-mention.yml` — the `@claude` responder
 
