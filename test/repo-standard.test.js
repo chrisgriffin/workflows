@@ -1,8 +1,9 @@
 /**
  * @jest-environment node
  *
- * `.github/actions/repo-standard` — the CLAUDE.md budget (ops#1045, ops#1286)
- * and the docs/ standard (ops#1074, ops#1088) every caller of
+ * `.github/actions/repo-standard` — the CLAUDE.md budget (ops#1045, ops#1286),
+ * the docs/ standard (ops#1074, ops#1088) and the restated-rules scan (#129)
+ * every caller of
  * _reusable-node-ci.yml runs, and the sync that lays the fleet doc templates.
  * Each script runs here as the action runs it, `node <file>` in a checkout
  * built in tmp, so what is asserted is what it does.
@@ -12,6 +13,7 @@ const {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } = require("fs")
 const { execFileSync, spawnSync } = require("child_process")
@@ -63,6 +65,9 @@ describe("the action", () => {
     expect(stepNamed("Check docs/").run).toBe(
       'node "$GITHUB_ACTION_PATH/check-docs.mjs"',
     )
+    expect(stepNamed("Check restated rules").run).toBe(
+      'node "$GITHUB_ACTION_PATH/check-rules.mjs"',
+    )
   })
 
   it("passes the caller's inputs and event as env, never into the shell", () => {
@@ -72,6 +77,9 @@ describe("the action", () => {
     expect(stepNamed("Check docs/").env).toEqual({
       EVENT: "${{ github.event_name }}",
       OWED: "${{ inputs.docs-owed }}",
+    })
+    expect(stepNamed("Check restated rules").env).toEqual({
+      PATHS: "${{ inputs.rules-scan }}",
     })
     for (const s of action.runs.steps) expect(s.run).not.toMatch(/\$\{\{/)
   })
@@ -83,6 +91,172 @@ describe("the action", () => {
       expect(r.home).toMatch(/^shared\/agents\/[a-z-]+\.md$/)
       expect(() => new RegExp(r.pattern, r.flags)).not.toThrow()
     }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// #129 — every rule is stated once, in its home; a doc the caller names may
+// only point at it. Rules here are rules.json's own, so a fixture states one
+// by its real pattern.
+// ---------------------------------------------------------------------------
+describe("check-rules.mjs", () => {
+  const RULES = JSON.parse(readFileSync(join(ACTION, "rules.json"), "utf8"))
+  // A rule whose pattern opens with plain words, so a fixture states it
+  // verbatim, and whose home doc is the home of no other rule, so a fixture
+  // home need state only this one.
+  const rule = RULES.find(r => r.home === "shared/agents/ai-tells.md")
+  const stated = "Avoid Rhythm triplets."
+
+  function run(paths, files = {}) {
+    const dir = tmp("rules-scan-")
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true })
+      writeFileSync(join(dir, f), text)
+    }
+    return node("check-rules.mjs", dir, { PATHS: paths })
+  }
+  const home = `# Home\n\n## ${rule.section}\n\n${stated}\n`
+
+  it("the fixtures' rule is its home's only rule", () => {
+    expect(RULES.filter(r => r.home === rule.home)).toEqual([rule])
+  })
+
+  it("passes the action's own templates, so a fixed block a caller cannot edit never restates a rule", () => {
+    const r = node("check-rules.mjs", ACTION, { PATHS: "templates" })
+    expect(r.out).not.toContain("::error")
+    expect(r.code).toBe(0)
+  })
+
+  it("holds a template's mention of Conventional Commits apart from the rule that commits are them", () => {
+    const conv = RULES.find(r => r.name === "commits are Conventional Commits")
+    const marker = new RegExp(conv.pattern, conv.flags)
+    expect(
+      marker.test("- **Commits** are Conventional Commits, one change each."),
+    ).toBe(true)
+    for (const restated of [
+      "- Follow Conventional Commits for every commit.",
+      "Commit messages are written as Conventional Commits.",
+      "PR titles use Conventional Commits.",
+    ])
+      expect(marker.test(restated)).toBe(true)
+    expect(
+      marker.test("version from the Conventional Commits since the last tag"),
+    ).toBe(false)
+  })
+
+  it("skips, green and saying so, when the caller names no paths", () => {
+    const r = run("", { "notes/a.md": stated })
+    expect(r.code).toBe(0)
+    expect(r.out).toMatch(
+      /No rules_scan passed; CLAUDE.md is held to the rules only if it is budgeted/,
+    )
+  })
+
+  it("passes docs that only point at a rule's home", () => {
+    const r = run("notes", {
+      [rule.home]: home,
+      "notes/a.md": `See ${rule.home}.`,
+    })
+    expect(r.code).toBe(0)
+    expect(r.out).toMatch(/restate none of the/)
+  })
+
+  it("fails a scanned doc that restates a rule, naming the file and the home", () => {
+    const r = run("notes", { "notes/deep/a.md": `Keep in mind: ${stated}` })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("::error file=notes/deep/a.md::")
+    expect(r.out).toContain(`restates "${rule.name}"`)
+    expect(r.out).toContain(rule.home)
+  })
+
+  it("matches a restatement that wraps across lines", () => {
+    const wrapped = stated.replace("Rhythm ", "Rhythm\n")
+    expect(wrapped).not.toBe(stated)
+    expect(run("a.md", { "a.md": wrapped }).code).toBe(1)
+  })
+
+  it("scans a named file as well as a directory, and only *.md under a directory", () => {
+    expect(run("CLAUDE.md", { "CLAUDE.md": stated }).code).toBe(1)
+    expect(run("notes", { "notes/a.txt": stated }).code).toBe(0)
+  })
+
+  it("lets a rule's home state it, when the home is scanned too", () => {
+    const r = run(rule.home, { [rule.home]: home })
+    expect(r.code).toBe(0)
+  })
+
+  it("fails a home deleted or moved out of a scanned path, and not one outside every scanned path", () => {
+    // Scanning the home's directory with the home gone: every rule homed
+    // there has lost its one statement.
+    const other = RULES.find(r => r.home !== rule.home)
+    const gone = run(dirname(rule.home), { [other.home]: "x" })
+    expect(gone.code).toBe(1)
+    expect(gone.out).toContain(
+      `::error file=${rule.home}::is gone, and it is the home of "${rule.name}"`,
+    )
+    // A caller that scans only its own notes has no copy of the homes.
+    expect(run("notes", { "notes/a.md": "x" }).code).toBe(0)
+  })
+
+  it("passes a caller that holds no home and scans its root or an ancestor of the homes", () => {
+    for (const paths of [".", "./", "shared"]) {
+      const r = run(paths, { "README.md": "x", "shared/x.md": "x" })
+      expect(r.out).not.toContain("is gone")
+      expect(r.code).toBe(0)
+    }
+  })
+
+  it("matches the home's heading as a whole line, not a substring", () => {
+    for (const heading of [
+      `### ${rule.section}`,
+      `## ${rule.section} and more`,
+    ]) {
+      const r = run(rule.home, {
+        [rule.home]: `# Home\n\n${heading}\n\n${stated}\n`,
+      })
+      expect(r.code).toBe(1)
+      expect(r.out).toContain(`has no "## ${rule.section}" line`)
+    }
+  })
+
+  it("skips a link in a scanned directory, dangling or looping, and still reports the rest", () => {
+    const dir = tmp("rules-scan-links-")
+    mkdirSync(join(dir, "notes"))
+    writeFileSync(join(dir, "notes", "a.md"), stated)
+    symlinkSync("gone.md", join(dir, "notes", "dangling.md"))
+    symlinkSync(".", join(dir, "notes", "loop"))
+    const r = node("check-rules.mjs", dir, { PATHS: "notes" })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("skipped notes/dangling.md: a link, not followed")
+    expect(r.out).toContain("skipped notes/loop: a link, not followed")
+    expect(r.out).toContain("::error file=notes/a.md::")
+    expect(r.out).not.toMatch(/ENOENT|ENAMETOOLONG|at walk/)
+  })
+
+  it("fails a home in the checkout that lost its section or its rule", () => {
+    const noSection = run("notes", {
+      [rule.home]: `# Home\n\n${stated}\n`,
+      "notes/a.md": "x",
+    })
+    expect(noSection.code).toBe(1)
+    expect(noSection.out).toContain(`has no "## ${rule.section}"`)
+    const noRule = run("notes", {
+      [rule.home]: `# Home\n\n## ${rule.section}\n\nNothing here.\n`,
+      "notes/a.md": "x",
+    })
+    expect(noRule.code).toBe(1)
+    expect(noRule.out).toContain(`no longer states "${rule.name}"`)
+  })
+
+  it("fails a named path that is not in the checkout", () => {
+    const r = run("notes gone", { "notes/a.md": "x" })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("rules_scan names gone")
+  })
+
+  it("reports every failure in one run", () => {
+    const r = run("a.md b.md", { "a.md": stated, "b.md": stated })
+    expect(r.out.match(/::error /g)).toHaveLength(2)
   })
 })
 
@@ -130,8 +304,8 @@ describe("check-claude-md.mjs", () => {
     ],
     ["Never force-push.", "never force-push", "readme.md"],
     [
-      "A copy restates where it already has a home.",
-      "a restatement is blocking",
+      "Four things block a PR and nothing else does.",
+      "findings: blocking or not",
       "prompts-evaluator.md",
     ],
     [
@@ -140,7 +314,7 @@ describe("check-claude-md.mjs", () => {
       "build.md",
     ],
     [
-      "Never set `Fable-plan-required` and `Status=Ready` in the same pass.",
+      "Never set `Fable-plan-required` and `ready` in the same pass.",
       "Fable-plan-required never pairs with Ready in one pass",
       "routing.md",
     ],

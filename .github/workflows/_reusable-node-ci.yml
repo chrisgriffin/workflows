@@ -136,6 +136,16 @@ on:
         required: false
         type: string
         default: ""
+      rules_scan:
+        description: >-
+          Space-separated paths (files, or directories scanned for `*.md`)
+          the `Check restated rules` step holds to the fleet's rules: none
+          may restate a rule outside its home doc. Empty (the default) scans
+          nothing; CLAUDE.md is then held to the rules only when
+          `claude_md_budget` is set.
+        required: false
+        type: string
+        default: ""
       docs_only_paths:
         description: >-
           Space-separated git pathspec globs (`docs/** README.md`) that a PR
@@ -271,8 +281,9 @@ jobs:
           # caller-supplied shell: it runs in a tree that holds no token.
           persist-credentials: false
 
-      # The CLAUDE.md budget and the docs/ standard: files of one composite
-      # action here, which the runner downloads, so the rules and the doc
+      # The CLAUDE.md budget, the docs/ standard and the restated-rules
+      # scan: files of one composite action here, which the runner
+      # downloads, so the rules and the doc
       # templates have one home and nothing is pasted into this body. It runs
       # before install and regardless of a docs-only PR, which is exactly how
       # CLAUDE.md grows. A budget is a ratchet: lower it as the file shrinks.
@@ -280,6 +291,7 @@ jobs:
         with:
           claude-md-budget: ${{ inputs.claude_md_budget }}
           docs-owed: ${{ inputs.docs_owed }}
+          rules-scan: ${{ inputs.rules_scan }}
 
       # Docs-only = a PR whose every changed path matches one of the caller's
       # `docs_only_paths` globs. Git does the matching (`docs/**` nested,
