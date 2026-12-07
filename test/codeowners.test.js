@@ -4,7 +4,8 @@
  * `.github/CODEOWNERS` is the list of what waits for the owner: the merge
  * lane holds a passing PR only when it touches a path this file gives
  * @chrisgriffin (#116). So it lists the gate, the release body that posts the
- * `Evaluator` status, the agent permissions and itself, and never `*`.
+ * `Evaluator` status, the agent permissions, itself and every `CLAUDE.md` (the
+ * agent instruction files, #120), and never `*`.
  */
 const { readFileSync } = require("fs")
 const { execFileSync } = require("child_process")
@@ -20,10 +21,11 @@ const rules = text =>
       const [pattern, ...owners] = line.split(/\s+/)
       return { pattern, owners }
     })
-// A rule must name one literal path. Any glob character (`*`, `?`, `[`, `]`,
-// `!`, `\`) is refused, so no spelling of the catch-all (`*`, `**`, `**/*`,
-// `/**/*`, ...) gets through, and neither does `/`, whose empty path matches
-// every tracked file.
+// A rule must name one literal path; `CLAUDE.md` is the one rule left
+// unanchored (no leading `/`), so it matches that name at any depth. Any glob
+// character (`*`, `?`, `[`, `]`, `!`, `\`) is refused, so no spelling of the
+// catch-all (`*`, `**`, `**/*`, `/**/*`, ...) gets through, and neither does
+// `/`, whose empty path matches every tracked file.
 const notLiteral = pattern =>
   /[*?[\]!\\]/.test(pattern) || pattern.replace(/^\/+|\/+$/g, "") === ""
 const RULES = rules(readFileSync(join(ROOT, ".github", "CODEOWNERS"), "utf8"))

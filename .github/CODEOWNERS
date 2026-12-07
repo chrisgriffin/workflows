@@ -1,9 +1,12 @@
 # What needs the owner's review here: the files that grade a PR or decide a
-# merge, and the ones that guard secrets and what an agent may run. GitHub
+# merge, the ones that guard secrets and what an agent may run, and every
+# CLAUDE.md, the instructions agents follow here. GitHub
 # requests the owner's review on a PR that touches one of them, and the
 # operator's merge lane leaves that PR for the owner. Every other passing PR
 # merges itself: CI bodies, sweeps, tests and docs included. A file that
 # starts grading a PR or deciding a merge is added here in the same PR.
+# Every rule names one literal path from the repo root, except `CLAUDE.md`,
+# the one unanchored rule, which matches that name at any depth.
 # `test/codeowners.test.js` pins the file's shape.
 #
 # GitHub reads this file from the PR's BASE branch; `GET
