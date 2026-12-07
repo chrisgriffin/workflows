@@ -272,8 +272,8 @@ describe("check-claude-md.mjs", () => {
     ],
     ["Never force-push.", "never force-push", "readme.md"],
     [
-      "A copy restates where it already has a home.",
-      "a restatement is blocking",
+      "Four things block a PR and nothing else does.",
+      "findings: blocking or not",
       "prompts-evaluator.md",
     ],
     [
@@ -282,7 +282,7 @@ describe("check-claude-md.mjs", () => {
       "build.md",
     ],
     [
-      "Never set `Fable-plan-required` and `Status=Ready` in the same pass.",
+      "Never set `Fable-plan-required` and `ready` in the same pass.",
       "Fable-plan-required never pairs with Ready in one pass",
       "routing.md",
     ],
