@@ -4,7 +4,8 @@
  * Every `_reusable-*.yml` here is a `workflow_call` body some repo's thin
  * stub calls (chrisgriffin/ops#439; moved here in ops#1683 so a public repo
  * can call it). Pinned here: each body's interface, the shape of the PR loop
- * gate and the sweep dispatch, this repo's own stubs, and the rules every
+ * gate, that no workflow or action here dispatches a sweep by type, this
+ * repo's own stubs, and the rules every
  * file in `.github/` follows (a timeout on every job, a full commit SHA on
  * every GitHub-owned action). What a body's shell does is pinned beside it in
  * the other suites.
@@ -14,6 +15,7 @@ const {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  statSync,
   writeFileSync,
 } = require("fs")
 const { spawnSync } = require("child_process")
@@ -324,7 +326,9 @@ echo ${draft}
 
   it("each job grants exactly what it writes, and nothing is granted workflow-wide", () => {
     expect(gate.permissions).toBeUndefined()
+    // The gate reads each PR's check runs (chrisgriffin/ops#3080).
     expect(gate.jobs.gate.permissions).toEqual({
+      checks: "read",
       contents: "read",
       issues: "write",
       "pull-requests": "write",
@@ -549,6 +553,7 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
   it("grants the union of the body's two jobs", () => {
     expect(stub.permissions).toEqual({
       actions: "write",
+      checks: "read",
       contents: "read",
       issues: "write",
       "pull-requests": "write",
@@ -599,40 +604,51 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
       TARGET_TOKEN: "${{ inputs.target-token }}",
       // #59, ops#2996: the script starts ops's sweep for the PR's event.
       OPS_TOKEN: "${{ inputs.ops-token }}",
-      // The PRs the body resolved; empty from a frozen `v1` body.
+      // The PRs the body resolved; no caller is on a body that sends none.
       GATE_PRS: "${{ inputs.prs }}",
     })
     expect(a.inputs["target-token"].required).toBe(false)
-    expect(a.inputs.prs).toMatchObject({ required: false, default: "" })
+    expect(a.inputs.prs.required).toBe(true)
+    expect(a.inputs.prs.default).toBeUndefined()
   })
 })
 
-// The dispatch-sweep action is run at `develop` by the frozen `v1` Release
-// PR, merge-sweep and CI bodies, so it stays until no caller is on `v1`; no
-// body here calls it any more (test/dispatch-sweep.test.js runs its shell).
-describe("the sweep dispatch", () => {
-  it("no workflow here calls dispatch-sweep", () => {
-    for (const f of FILES) expect(read(f)).not.toContain("dispatch-sweep")
+// No caller is on `v1`, so no workflow or action here dispatches one of the
+// operator's sweeps by type: the `dispatch-sweep` action is gone. The gate
+// script `pr-loop-gate` runs out of the operator hands the PRs it gates to
+// ops's reconciler and nothing else; its `ops-token` checks that script out.
+// The scan reads what the spec's Runnable line greps: every file under
+// `.github/`, actions included, and the README.
+describe("no sweep dispatch", () => {
+  const GITHUB = join(ROOT, ".github")
+  const SCANNED = [
+    ...readdirSync(GITHUB, { recursive: true })
+      .map(f => join(".github", String(f)))
+      .filter(f => statSync(join(ROOT, f)).isFile()),
+    "README.md",
+  ].sort()
+
+  it("the actions directory holds pr-loop-gate and repo-standard only", () => {
+    expect(readdirSync(ACTIONS).sort()).toEqual([
+      "pr-loop-gate",
+      "repo-standard",
+    ])
   })
 
-  it("its header names only the frozen `v1` bodies as callers, and none that is gone", () => {
-    const text = readFileSync(
-      join(ACTIONS, "dispatch-sweep", "action.yml"),
-      "utf8",
+  it("the scan reaches every action's files, not only the workflows", () => {
+    expect(SCANNED).toContain(
+      join(".github", "actions", "pr-loop-gate", "action.yml"),
     )
-    const header = text.slice(0, text.indexOf("\nname:"))
-    expect(header).toContain("Only the")
-    expect(header).toContain("frozen `v1` bodies call it now")
-    expect(header).toContain("No body on `develop` calls")
-    // Every body it names, it names as `v1`'s.
-    for (const body of [
-      "_reusable-merge-sweep.yml",
-      "_reusable-node-ci.yml",
-      "Release PR job",
-    ])
-      expect(header).toMatch(
-        new RegExp(`\`v1\`(?:'s)? ${body.replace(/[.]/g, "\\.")}`),
-      )
+    expect(SCANNED).toContain(
+      join(".github", "actions", "repo-standard", "templates", "releasing.md"),
+    )
+    expect(SCANNED).toContain(join(".github", "workflows", FILES[0]))
+  })
+
+  test.each(SCANNED)("%s names neither dispatch-sweep nor a sweep type", f => {
+    expect(readFileSync(join(ROOT, f), "utf8")).not.toMatch(
+      /dispatch-sweep|sweep-conflicts|sweep-red-ci/,
+    )
   })
 })
 
@@ -673,8 +689,7 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
   )
 
   // Decision 2 of the plan (ops#3015): develop is this repo's live branch,
-  // and nothing here cuts a release, so `v1` stays where it is for the
-  // callers still on it.
+  // and nothing here cuts a release.
   it("cuts no release: no release, create-release or sync stub, no changelog", () => {
     expect(FILES).toEqual([
       ...BODIES,

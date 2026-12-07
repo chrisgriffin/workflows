@@ -20,6 +20,6 @@ over every `run:` block, on every workflow first.
 ## Repo rules
 
 - Every stub calls `@develop`, so a body is gated by what it ships before it
-  ships it; `v1` stays frozen for callers not yet moved.
+  ships it; no caller is on `v1`, and nothing here keeps a path for it.
 - Every GitHub-owned action is pinned to a full commit SHA with its version in
   a trailing comment; bump the SHA and the comment together.

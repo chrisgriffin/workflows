@@ -24,10 +24,9 @@ already ran scripts out of the operator at `develop` and both composite
 actions at `develop`, so a tag pinned nothing but the YAML around them. A PR
 here is therefore a whole change: it is live the moment it merges.
 
-`v1` stays where the last release left it (`v1.10.0`), so a caller still
-written `@v1` runs exactly what it ran before. The `v1` bodies call the
-`pr-loop-gate` and `dispatch-sweep` actions at `develop`, so both keep
-working for them until the last caller moves.
+`v1` stays where the last release left it (`v1.10.0`), and no caller names
+it, so nothing here keeps a path for a `v1` body: no event fallback in the
+gate and no sweep dispatch.
 
 ### The stubs every caller carries
 
@@ -312,11 +311,6 @@ jobs:
 - `.github/actions/pr-loop-gate` — checks the gate script out of
   the operator repo at `develop` with `ops-token` and runs it with the PRs in
   `prs` as `GATE_PRS`; used by the Evaluator gate.
-- `.github/actions/dispatch-sweep` — `gh workflow run stale-grade-sweep.yml`
-  on the operator repo with `token`, scoped to the calling repo. No body here
-  calls it: it serves the `v1` Release PR, merge-sweep and CI bodies until
-  the last caller leaves `v1` (§ Versions). With no `token` it warns that the
-  sweep was not started and exits 0 (#69).
 
 ## This repo's own workflows
 

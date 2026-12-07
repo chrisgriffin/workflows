@@ -40,10 +40,7 @@ inputs:
     description: >-
       The space-separated PR numbers this run gates, resolved from the event
       by _reusable-evaluator-gate.yml; the script reads them as GATE_PRS.
-      Empty: the script reads the PR from the event payload, as a caller on
-      the frozen `v1` body needs until its stub moves to `@develop`.
-    required: false
-    default: ""
+    required: true
 
 runs:
   using: composite
