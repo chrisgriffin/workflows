@@ -1,7 +1,7 @@
 # Plan
 
-- The stub's `OPS_GH_TOKEN` line becomes the App's two secret lines, with a comment; its header says only the CI names are a repo's own.
-- The stub tests drop the `TARGET_TOKEN` render and pin the four secrets.
+- The stub's `OPS_GH_TOKEN` line becomes the App's two secret lines, with a comment; the header still names the CI names and the optional TARGET_TOKEN line as a repo's own, because ops's `fleet/registry.mjs` still appends that line.
+- The stub tests pin the four secrets and keep the `TARGET_TOKEN` render, now after `LOOP_APP_PRIVATE_KEY`.
 - README § The stubs every caller carries says the same.
 
 ## Surfaces touched

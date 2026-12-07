@@ -2,8 +2,8 @@ name: Evaluator
 
 # The Evaluator gate's trigger stub. Every repo in the fleet carries these
 # bytes, generated from chrisgriffin/workflows' own copy: only the CI workflow
-# names under `workflow_run` are the repo's own. The body,
-# _reusable-evaluator-gate.yml at `develop`, decides; this file
+# names under `workflow_run` and an optional TARGET_TOKEN line are the repo's
+# own. The body, _reusable-evaluator-gate.yml at `develop`, decides; this file
 # lists the events, because GitHub fires them only on the repo where they
 # happen. The required context is the `Evaluator` commit status the gate
 # writes.
