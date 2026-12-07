@@ -53,16 +53,18 @@ Check` in most repos, `Build check` in ops, `CI` in design-delta, plus
 6. ops's own `release-pr.yml`, `create-github-release.yml` and
    `sync-main-to-develop.yml` are deleted, as here (decision 2).
 
-The order: the operator's PR reconciler (which reads `GATE_PRS` and still
-reads a `v1` body's events) merges first, then this repo's change,
-then each repo's regenerated stubs. ops's own stub moves only in the ops PR
-that deletes `compareInline()` from `repo/check-public-workflows.mjs` and its
-copies of `repo/single-source.json`, `repo/check-docs.mjs`,
-`repo/sync-docs.mjs` and `shared/docs/`, whose one home is now
-`.github/actions/repo-standard/`: `compareInline()` reads the CI body at the
-ref ops's stub calls, and at `develop` that body pastes nothing. When no stub
-names `@v1`, the `dispatch-sweep` action and the reconciler's `v1` event
-fallback go.
+The order: this repo's generic gate stub
+([#125](https://github.com/chrisgriffin/workflows/pull/125)) merges first;
+then, in one window, each repo's regenerated stubs and the operator's PR
+reconciler, which reads `GATE_PRS` and keeps no event fallback; last, the
+change that drops every `v1` path here
+([#122](https://github.com/chrisgriffin/workflows/issues/122)). ops's own
+stub moves only in the ops PR that deletes `compareInline()` from
+`repo/check-public-workflows.mjs` and its copies of
+`repo/single-source.json`, `repo/check-docs.mjs`, `repo/sync-docs.mjs` and
+`shared/docs/`, whose one home is now `.github/actions/repo-standard/`:
+`compareInline()` reads the CI body at the ref ops's stub calls, and at
+`develop` that body pastes nothing.
 
 Every GitHub-owned action the bodies use is pinned to a full commit SHA with
 its version in a trailing comment; bump the SHA and the comment together.

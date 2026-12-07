@@ -4,7 +4,9 @@
  * Every `_reusable-*.yml` here is a `workflow_call` body some repo's thin
  * stub calls (chrisgriffin/ops#439; moved here in ops#1683 so a public repo
  * can call it). Pinned here: each body's interface, the shape of the PR loop
- * gate, that nothing dispatches a sweep, this repo's own stubs, and the rules every
+ * gate, that no workflow or action here dispatches a sweep by type (the gate
+ * script, run out of the operator, still starts ops's sweep for a PR's
+ * event), this repo's own stubs, and the rules every
  * file in `.github/` follows (a timeout on every job, a full commit SHA on
  * every GitHub-owned action). What a body's shell does is pinned beside it in
  * the other suites.
@@ -14,6 +16,7 @@ const {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  statSync,
   writeFileSync,
 } = require("fs")
 const { spawnSync } = require("child_process")
@@ -563,16 +566,42 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
   })
 })
 
-// No caller is on `v1`, so nothing here starts the operator's sweeps: a
-// finished run and a push start the gate in the caller itself.
+// No caller is on `v1`, so no workflow or action here dispatches one of the
+// operator's sweeps by type: the `dispatch-sweep` action is gone. The gate
+// script `pr-loop-gate` runs out of the operator still starts ops's sweep
+// for a PR's event (#59), which is why its `ops-token` keeps actions write.
+// The scan reads what the spec's Runnable line greps: every file under
+// `.github/`, actions included, and the README.
 describe("no sweep dispatch", () => {
-  it("no workflow or action here names the dispatch-sweep action or a sweep type", () => {
+  const GITHUB = join(ROOT, ".github")
+  const SCANNED = [
+    ...readdirSync(GITHUB, { recursive: true })
+      .map(f => join(".github", String(f)))
+      .filter(f => statSync(join(ROOT, f)).isFile()),
+    "README.md",
+  ].sort()
+
+  it("the actions directory holds pr-loop-gate and repo-standard only", () => {
     expect(readdirSync(ACTIONS).sort()).toEqual([
       "pr-loop-gate",
       "repo-standard",
     ])
-    for (const f of FILES)
-      expect(read(f)).not.toMatch(/dispatch-sweep|sweep-conflicts|sweep-red-ci/)
+  })
+
+  it("the scan reaches every action's files, not only the workflows", () => {
+    expect(SCANNED).toContain(
+      join(".github", "actions", "pr-loop-gate", "action.yml"),
+    )
+    expect(SCANNED).toContain(
+      join(".github", "actions", "repo-standard", "templates", "releasing.md"),
+    )
+    expect(SCANNED).toContain(join(".github", "workflows", FILES[0]))
+  })
+
+  test.each(SCANNED)("%s names neither dispatch-sweep nor a sweep type", f => {
+    expect(readFileSync(join(ROOT, f), "utf8")).not.toMatch(
+      /dispatch-sweep|sweep-conflicts|sweep-red-ci/,
+    )
   })
 })
 
