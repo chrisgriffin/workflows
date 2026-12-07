@@ -8,7 +8,7 @@ name: (reusable) Evaluator Gate
 #
 #   pull_request       a PR event                       that PR
 #   workflow_dispatch  a Routine's answer, the clock    input `pr`
-#   workflow_run       a finished CI run                its PRs
+#   workflow_run       a finished CI run                its PR
 #   issue_comment      the owner's `/autofix` on a PR   that PR
 #   push               a push to the PRs' base          every open PR on it
 #
@@ -16,9 +16,10 @@ name: (reusable) Evaluator Gate
 # the pr-loop-gate action with them as GATE_PRS; the script reads each PR's
 # live state, writes the required `Evaluator` commit status, and starts the
 # Evaluator or Autofix routine through its API trigger when the PR owes a
-# run. A push names no PR, so `fan-out` sends each open PR on that base a
-# `workflow_dispatch` of the caller's own stub: every PR is gated in its own
-# concurrency group, one run at a time.
+# run. A push names no PR, and a finished run may name several, so `fan-out`
+# sends each of those PRs a `workflow_dispatch` of the caller's own stub:
+# every run gates exactly one PR, in that PR's own concurrency group, one run
+# at a time.
 #
 # The action is pinned to this repo's `develop`, and the gate script it runs
 # to chrisgriffin/ops's `develop`, so a PR that changes the gate is gated by
@@ -70,7 +71,8 @@ jobs:
   gate:
     # A pull request from a branch in this repo; a dispatch naming a PR (a
     # Routine's answer, the deadline clock, or the fan-out below); a
-    # finished CI run of a same-repo PR; the repo owner's `/autofix` on a PR.
+    # finished CI run of exactly one same-repo PR (one naming several goes
+    # to the fan-out); the repo owner's `/autofix` on a PR.
     # A loop comment edit is no longer an event: a Routine answers with a
     # dispatch. The gate's own writes use GITHUB_TOKEN, whose events start
     # no workflow, except the reply on an inline finding thread and its
@@ -91,7 +93,10 @@ jobs:
     # spends nothing, and `ready_for_review`, which every stub subscribes to,
     # starts its first grade. The one draft event still let through is
     # `converted_to_draft` itself: it runs the gate's draft branch, which
-    # sets the `Evaluator` status to pending (ops#1579).
+    # sets the `Evaluator` status to pending (ops#1579). A finished CI run
+    # carries no draft flag (`build` completes on every push to a draft,
+    # its `ci` job skipped), so the resolve step reads the PR and gates no
+    # draft; the fan-out leaves drafts out the same way.
     if: >-
       (github.event_name == 'pull_request' &&
       (github.event.pull_request.draft == false ||
@@ -101,6 +106,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.event.inputs.pr != '') ||
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.pull_requests[0] &&
+      !github.event.workflow_run.pull_requests[1] &&
       !startsWith(github.event.workflow_run.head_branch, 'release/')) ||
       (github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
@@ -113,6 +119,8 @@ jobs:
     # Routine's answer) both read a thread before either replied, and both
     # replied. `github` is the caller's context here, so the group is the
     # caller repo and PR; a second run waits, then reads the first's writes.
+    # So every run gates exactly one PR: a dispatch names one number, and a
+    # finished run naming several goes to the fan-out.
     # Never cancel in progress: that would stop a run mid-write. `queue: max`
     # holds up to 100 waiting runs, first in first out, where the default
     # holds one and a third event cancels it (workflows#66).
@@ -130,12 +138,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Each event names its PRs in its own field. Passed as env, never into
-      # the shell, and each must be a PR number: a dispatch input is free
-      # text.
-      - name: Resolve the PRs
+      # Each event names its PR in its own field. Passed as env, never into
+      # the shell, and the whole value must be one PR number: a dispatch
+      # input is free text, and "12 34" would gate two PRs in one group. A
+      # finished run's PR is read for its draft flag, and a draft is skipped.
+      - name: Resolve the PR
         id: prs
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DISPATCH_PR: ${{ github.event.inputs.pr }}
@@ -143,24 +154,33 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           case "$EVENT" in
-            pull_request) prs="$PR_NUMBER" ;;
-            workflow_dispatch) prs="$DISPATCH_PR" ;;
-            workflow_run) prs="$RUN_PRS" ;;
-            issue_comment) prs="$ISSUE_NUMBER" ;;
-            *) prs= ;;
+            pull_request) pr="$PR_NUMBER" ;;
+            workflow_dispatch) pr="$DISPATCH_PR" ;;
+            workflow_run) pr="$RUN_PRS" ;;
+            issue_comment) pr="$ISSUE_NUMBER" ;;
+            *) pr= ;;
           esac
-          if [ -z "$prs" ]; then
+          if [ -z "$pr" ]; then
             echo "::error::The $EVENT event names no pull request."
             exit 1
           fi
-          for n in $prs; do
-            if ! [[ "$n" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::'$n' is not a pull request number."
+          if ! [[ "$pr" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::'$pr' is not one pull request number."
+            exit 1
+          fi
+          if [ "$EVENT" = workflow_run ]; then
+            if ! draft=$(gh api "repos/$REPO/pulls/$pr" --jq .draft); then
+              echo "::error::Could not read #$pr."
               exit 1
             fi
-          done
-          echo "prs=$prs" | tee -a "$GITHUB_OUTPUT"
-      - uses: chrisgriffin/workflows/.github/actions/pr-loop-gate@develop
+            if [ "$draft" != false ]; then
+              echo "#$pr is a draft: a parked draft spends nothing."
+              pr=
+            fi
+          fi
+          echo "prs=$pr" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.prs.outputs.prs != ''
+        uses: chrisgriffin/workflows/.github/actions/pr-loop-gate@develop
         with:
           github-token: ${{ github.token }}
           evaluator-fire-token: ${{ secrets.EVALUATOR_FIRE_TOKEN }}
@@ -170,22 +190,29 @@ jobs:
           prs: ${{ steps.prs.outputs.prs }}
 
   # A push to a base changes every open PR on it (a conflict, a branch
-  # behind), but names none. Each one gets a dispatch of the caller's own
-  # stub, at its default branch, so it is gated in its own group above. A
-  # dispatch sent with the Actions token is the one event that token may
-  # start. Drafts, forks and release heads are left out, as above.
+  # behind), but names none; a finished CI run may name several PRs. Each
+  # one gets a dispatch of the caller's own stub, at its default branch, so
+  # it is gated in its own group above. A dispatch sent with the Actions
+  # token is the one event that token may start. Drafts, forks and release
+  # heads are left out, as above.
   fan-out:
-    if: github.event_name == 'push'
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.pull_requests[1] &&
+      !startsWith(github.event.workflow_run.head_branch, 'release/'))
     permissions:
       actions: write
       pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Gate every open PR on the pushed base
+      - name: Gate each PR the event changed
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_PRS: ${{ join(github.event.workflow_run.pull_requests.*.number, ' ') }}
           BASE: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
@@ -195,9 +222,30 @@ jobs:
           stub="${WORKFLOW_REF%@*}"
           stub="${stub##*/}"
           ready='select(.draft | not) | select(.head.repo.full_name == .base.repo.full_name) | select(.head.ref | startswith("release/") | not)'
-          prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" \
-            --jq ".[] | $ready | .number")
           failed=0
+          if [ "$EVENT" = workflow_run ]; then
+            # The run's PRs, each read for its draft flag, which the event
+            # does not carry.
+            prs=
+            for n in $RUN_PRS; do
+              if ! [[ "$n" =~ ^[1-9][0-9]*$ ]]; then
+                echo "::error::'$n' is not a pull request number."
+                failed=1
+                continue
+              fi
+              if ! ok=$(gh api "repos/$REPO/pulls/$n" --jq "$ready | .number"); then
+                echo "::error::Could not read #$n."
+                failed=1
+                continue
+              fi
+              prs="${prs:+$prs }$ok"
+            done
+            where="the finished run"
+          else
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" \
+              --jq ".[] | $ready | .number")
+            where="$BASE"
+          fi
           for n in $prs; do
             if gh workflow run "$stub" --repo "$REPO" --ref "$DEFAULT_BRANCH" -f pr="$n"; then
               echo "Gated #$n"
@@ -206,5 +254,5 @@ jobs:
               failed=1
             fi
           done
-          [ -n "$prs" ] || echo "No open PR on $BASE."
+          [ -n "$prs" ] || echo "No open PR on $where."
           exit "$failed"

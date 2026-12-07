@@ -82,24 +82,47 @@ describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
   const cond = gate.jobs.gate.if
   const resolve = gate.jobs.gate.steps.find(s => s.id === "prs")
 
-  /** Run the resolve step's shell with these env values. */
-  function resolveFor(env) {
-    const out = join(mkdtempSync(join(tmpdir(), "gate-prs-")), "out")
+  /**
+   * Run the resolve step's shell with these env values and a stub `gh` that
+   * answers a PR read with `draft` (or fails with `ghExit`).
+   */
+  function resolveFor(env, { draft = "false", ghExit = 0 } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "gate-prs-"))
+    const out = join(dir, "out")
+    const calls = join(dir, "calls")
     writeFileSync(out, "")
+    writeFileSync(calls, "")
+    writeFileSync(
+      join(dir, "gh"),
+      `#!/usr/bin/env bash
+echo "$*" >> "${calls}"
+[ ${ghExit} = 0 ] || exit ${ghExit}
+echo ${draft}
+`,
+    )
+    chmodSync(join(dir, "gh"), 0o755)
     const r = spawnSync("bash", ["-e", "-c", resolve.run], {
-      env: { PATH: process.env.PATH, GITHUB_OUTPUT: out, ...env },
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_OUTPUT: out,
+        REPO: "chrisgriffin/token-atlas",
+        ...env,
+      },
       encoding: "utf8",
     })
     return {
       code: r.status,
       out: r.stdout + r.stderr,
       prs: readFileSync(out, "utf8").trim(),
+      calls: readFileSync(calls, "utf8").trim(),
     }
   }
 
-  it("is two jobs: the gate, and the fan-out after a push", () => {
+  it("is two jobs: the gate, and the fan-out after a push or a finished run naming several PRs", () => {
     expect(Object.keys(gate.jobs)).toEqual(["gate", "fan-out"])
-    expect(gate.jobs["fan-out"].if).toBe("github.event_name == 'push'")
+    expect(gate.jobs["fan-out"].if).toBe(
+      "github.event_name == 'push' || (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[1] && !startsWith(github.event.workflow_run.head_branch, 'release/'))",
+    )
   })
 
   it("acts on exactly the four PR-naming events, and a loop comment edit is none of them", () => {
@@ -132,9 +155,11 @@ describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
     )
   })
 
-  it("a finished CI run runs it only for a run that names a PR, never a release head", () => {
+  it("a finished CI run runs it only for a run that names exactly one PR, never a release head", () => {
+    // A run naming several goes to the fan-out, one dispatch per PR, so no
+    // run gates two PRs in one PR's concurrency group (workflows#42).
     expect(cond).toMatch(
-      /github\.event_name == 'workflow_run' &&\s*github\.event\.workflow_run\.pull_requests\[0\] &&\s*!startsWith\(github\.event\.workflow_run\.head_branch, 'release\/'\)/,
+      /github\.event_name == 'workflow_run' &&\s*github\.event\.workflow_run\.pull_requests\[0\] &&\s*!github\.event\.workflow_run\.pull_requests\[1\] &&\s*!startsWith\(github\.event\.workflow_run\.head_branch, 'release\/'\)/,
     )
   })
 
@@ -165,27 +190,81 @@ describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
   it.each([
     ["pull_request", { PR_NUMBER: "12" }, "12"],
     ["workflow_dispatch", { DISPATCH_PR: "34" }, "34"],
-    ["workflow_run", { RUN_PRS: "5 6" }, "5 6"],
+    ["workflow_run", { RUN_PRS: "5" }, "5"],
     ["issue_comment", { ISSUE_NUMBER: "78" }, "78"],
-  ])("resolves a %s event's PRs into GATE_PRS", (event, env, prs) => {
+  ])("resolves a %s event's PR into GATE_PRS", (event, env, prs) => {
     const r = resolveFor({ EVENT: event, ...env })
     expect(r.code).toBe(0)
     expect(r.prs).toBe(`prs=${prs}`)
   })
 
-  it.each([["12; rm -rf /"], ["0"], ["abc"], [""]])(
-    "refuses a dispatch whose pr is not a PR number: %j",
-    pr => {
-      const r = resolveFor({ EVENT: "workflow_dispatch", DISPATCH_PR: pr })
-      expect(r.code).toBe(1)
-      expect(r.out).toMatch(/::error::/)
-      expect(r.prs).toBe("")
-    },
-  )
+  // workflows#42: the concurrency group keys on the one PR, so a run must
+  // gate exactly that one. "12 34" would gate both in group `…-12 34`.
+  it.each([
+    ["12; rm -rf /"],
+    ["0"],
+    ["012"],
+    ["abc"],
+    [""],
+    ["12 34"],
+    ["12,34"],
+    ["12\n34"],
+    [" 12"],
+    ["12 "],
+    ["+12"],
+  ])("refuses a dispatch whose pr is not one PR number: %j", pr => {
+    const r = resolveFor({ EVENT: "workflow_dispatch", DISPATCH_PR: pr })
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/::error::/)
+    expect(r.prs).toBe("")
+  })
+
+  it("refuses a finished run that names several PRs (the fan-out gates them)", () => {
+    const r = resolveFor({ EVENT: "workflow_run", RUN_PRS: "5 6" })
+    expect(r.code).toBe(1)
+    expect(r.prs).toBe("")
+  })
+
+  // workflows#48: `build` completes on every push to a draft, and the
+  // finished-run event carries no draft flag, so the step reads the PR.
+  it("a finished run of a draft gates nothing and passes: a parked draft spends nothing", () => {
+    const r = resolveFor(
+      { EVENT: "workflow_run", RUN_PRS: "5" },
+      { draft: "true" },
+    )
+    expect(r.code).toBe(0)
+    expect(r.calls).toBe(
+      "api repos/chrisgriffin/token-atlas/pulls/5 --jq .draft",
+    )
+    expect(r.prs).toBe("prs=")
+    expect(r.out).toContain("#5 is a draft")
+  })
+
+  it("a finished run whose PR cannot be read fails rather than gating it blind", () => {
+    const r = resolveFor({ EVENT: "workflow_run", RUN_PRS: "5" }, { ghExit: 1 })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("::error::Could not read #5.")
+    expect(r.prs).toBe("")
+  })
+
+  it("only a finished run reads the PR: its other events name a PR whose draft state the job's `if` already checked", () => {
+    for (const [event, env] of [
+      ["pull_request", { PR_NUMBER: "12" }],
+      ["workflow_dispatch", { DISPATCH_PR: "34" }],
+      ["issue_comment", { ISSUE_NUMBER: "78" }],
+    ])
+      expect(resolveFor({ EVENT: event, ...env }).calls).toBe("")
+  })
+
+  it("runs the gate only when the step resolved a PR", () => {
+    expect(gate.jobs.gate.steps[1].if).toBe("steps.prs.outputs.prs != ''")
+  })
 
   it("reads every event field as env, never interpolated into the shell", () => {
     expect(resolve.run).not.toMatch(/\$\{\{/)
     expect(resolve.env).toEqual({
+      GH_TOKEN: "${{ github.token }}",
+      REPO: "${{ github.repository }}",
       EVENT: "${{ github.event_name }}",
       PR_NUMBER: "${{ github.event.pull_request.number }}",
       DISPATCH_PR: "${{ github.event.inputs.pr }}",
@@ -260,10 +339,16 @@ describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
   // A push names no PR: each open, ready, same-repo PR on the pushed base
   // gets a dispatch of the caller's own stub at its default branch, so it
   // is gated in its own group. Run with a stub `gh` on PATH.
-  describe("the fan-out after a push", () => {
+  describe("the fan-out after a push or a finished run naming several PRs", () => {
     const step = gate.jobs["fan-out"].steps[0]
 
-    function fanOut({ prs = "3\n9", runExit = 0 } = {}) {
+    function fanOut({
+      prs = "3\n9",
+      runExit = 0,
+      event = "push",
+      runPrs = "",
+      apiExit = 0,
+    } = {}) {
       const dir = mkdtempSync(join(tmpdir(), "gate-fan-out-"))
       const calls = join(dir, "calls")
       writeFileSync(calls, "")
@@ -271,7 +356,14 @@ describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
         join(dir, "gh"),
         `#!/usr/bin/env bash
 echo "$*" >> "${calls}"
-if [ "$1" = api ]; then printf '${prs}'; exit 0; fi
+if [ "$1" = api ] && [ "$2" = --paginate ]; then printf '${prs}'; exit 0; fi
+if [ "$1" = api ]; then
+  [ ${apiExit} = 0 ] || exit ${apiExit}
+  # A single PR read: the stub's drafts are the ones in DRAFTS.
+  n="\${2##*/}"
+  case " $DRAFTS " in *" $n "*) ;; *) echo "$n" ;; esac
+  exit 0
+fi
 exit ${runExit}
 `,
       )
@@ -279,6 +371,9 @@ exit ${runExit}
       const r = spawnSync("bash", ["-e", "-c", step.run], {
         env: {
           PATH: `${dir}:${process.env.PATH}`,
+          DRAFTS: "6",
+          EVENT: event,
+          RUN_PRS: runPrs,
           REPO: "chrisgriffin/token-atlas",
           BASE: "develop",
           DEFAULT_BRANCH: "develop",
@@ -329,11 +424,40 @@ exit ${runExit}
       expect(r.out.match(/::error::Could not start the gate/g)).toHaveLength(2)
     })
 
+    it("a finished run naming several PRs dispatches each one that is not a draft (workflows#42, workflows#48)", () => {
+      const r = fanOut({ event: "workflow_run", runPrs: "5 6 7" })
+      expect(r.code).toBe(0)
+      expect(r.calls).toEqual([
+        `api repos/chrisgriffin/token-atlas/pulls/5 --jq select(.draft | not) | select(.head.repo.full_name == .base.repo.full_name) | select(.head.ref | startswith("release/") | not) | .number`,
+        `api repos/chrisgriffin/token-atlas/pulls/6 --jq select(.draft | not) | select(.head.repo.full_name == .base.repo.full_name) | select(.head.ref | startswith("release/") | not) | .number`,
+        `api repos/chrisgriffin/token-atlas/pulls/7 --jq select(.draft | not) | select(.head.repo.full_name == .base.repo.full_name) | select(.head.ref | startswith("release/") | not) | .number`,
+        "workflow run evaluator-gate.yml --repo chrisgriffin/token-atlas --ref develop -f pr=5",
+        "workflow run evaluator-gate.yml --repo chrisgriffin/token-atlas --ref develop -f pr=7",
+      ])
+    })
+
+    it("a finished run whose PRs are all drafts dispatches nothing and passes", () => {
+      const r = fanOut({ event: "workflow_run", runPrs: "6" })
+      expect(r.code).toBe(0)
+      expect(r.calls).toHaveLength(1)
+      expect(r.out).toContain("No open PR on the finished run.")
+    })
+
+    it("a PR of a finished run that cannot be read fails the job, after dispatching the rest", () => {
+      const r = fanOut({ event: "workflow_run", runPrs: "5 7", apiExit: 1 })
+      expect(r.code).toBe(1)
+      expect(r.out.match(/::error::Could not read #/g)).toHaveLength(2)
+      expect(r.calls.filter(c => c.startsWith("workflow run"))).toEqual([])
+    })
+
     it("dispatches with the Actions token and reads the event as env", () => {
       expect(step.run).not.toMatch(/\$\{\{/)
       expect(step.env).toEqual({
         GH_TOKEN: "${{ github.token }}",
         REPO: "${{ github.repository }}",
+        EVENT: "${{ github.event_name }}",
+        RUN_PRS:
+          "${{ join(github.event.workflow_run.pull_requests.*.number, ' ') }}",
         BASE: "${{ github.ref_name }}",
         DEFAULT_BRANCH: "${{ github.event.repository.default_branch }}",
         WORKFLOW_REF: "${{ github.workflow_ref }}",
@@ -444,6 +568,26 @@ describe("the pr-loop-gate action — the gate script keeps its one home in chri
 describe("the sweep dispatch", () => {
   it("no workflow here calls dispatch-sweep", () => {
     for (const f of FILES) expect(read(f)).not.toContain("dispatch-sweep")
+  })
+
+  it("its header names only the frozen `v1` bodies as callers, and none that is gone", () => {
+    const text = readFileSync(
+      join(ACTIONS, "dispatch-sweep", "action.yml"),
+      "utf8",
+    )
+    const header = text.slice(0, text.indexOf("\nname:"))
+    expect(header).toContain("Only the")
+    expect(header).toContain("frozen `v1` bodies call it now")
+    expect(header).toContain("No body on `develop` calls")
+    // Every body it names, it names as `v1`'s.
+    for (const body of [
+      "_reusable-merge-sweep.yml",
+      "_reusable-node-ci.yml",
+      "Release PR job",
+    ])
+      expect(header).toMatch(
+        new RegExp(`\`v1\`(?:'s)? ${body.replace(/[.]/g, "\\.")}`),
+      )
   })
 })
 
