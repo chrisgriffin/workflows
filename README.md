@@ -39,7 +39,10 @@ registry generates each repo's copy from this file:
   (`build` here).
 - A repo whose gate replies with a `cgio-agent` token adds
   `TARGET_TOKEN: ${{ secrets.<its secret> }}` as the last line under
-  `secrets:`, at the same indent; this repo passes none.
+  `secrets:`, at the same indent; this repo passes none, because its
+  `RELEASE_PR_TOKEN` holds the owner's token until
+  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it (the
+  gate's section below).
 
 Every other stub calls its body at `develop` and passes by name only the
 secrets that body declares (each body's section below): a name it does not
@@ -116,8 +119,9 @@ queues up to 100 waiting runs, first in first out
   know its reply as its own and would post it again on every run, and each
   reply would wake the `@claude` responder. A stub passes the repo's
   `RELEASE_PR_TOKEN` under that key only where that secret holds the
-  `cgio-agent` token; in token-atlas it holds the owner's, so leave the line
-  out there.
+  `cgio-agent` token; here and in token-atlas it holds the owner's until
+  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it, so
+  leave the line out there until then.
 - The stub, `.github/workflows/evaluator-gate.yml` (§ The stubs every caller
   carries), grants `actions: write` (the fan-out's dispatches),
   `contents: read`, `issues: write`, `pull-requests: write` and
