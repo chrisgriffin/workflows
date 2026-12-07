@@ -1,9 +1,9 @@
 name: PR loop gate
 description: >
-  The PR review loop's dispatcher (chrisgriffin/ops#1164). Reads the loop's
-  state blocks on a PR, writes the required `Evaluator` commit status, and
-  starts the Evaluator or Autofix routine through its API trigger when the
-  phase owes one. The logic is the gate script in chrisgriffin/ops, checked
+  The PR review loop's entry in each repo (chrisgriffin/ops#1164). Runs the
+  gate script for the PRs it is handed: it writes the required `Evaluator`
+  commit status, and starts the Evaluator or Autofix routine through its API
+  trigger when a PR owes one. The logic is the gate script in chrisgriffin/ops, checked
   out here at `develop` with a token that can read that repo: a public caller
   cannot `uses:` an action hosted in a private repo, but a job holding a
   token can clone one, so the script keeps its one home and merging there is
@@ -34,6 +34,14 @@ inputs:
       resolves them with it, which the Actions token may not do (ops#1914,
       ops#1919). Empty: the reply posts as the Actions token and the thread
       stays open.
+    required: false
+    default: ""
+  prs:
+    description: >-
+      The space-separated PR numbers this run gates, resolved from the event
+      by _reusable-evaluator-gate.yml; the script reads them as GATE_PRS.
+      Empty: the script reads the PR from the event payload, as a caller on
+      the frozen `v1` body needs until its stub moves to `@develop`.
     required: false
     default: ""
 
@@ -70,4 +78,5 @@ runs:
         TARGET_TOKEN: ${{ inputs.target-token }}
         # #59, ops#2996: the gate starts ops's sweep for this PR's event.
         OPS_TOKEN: ${{ inputs.ops-token }}
+        GATE_PRS: ${{ inputs.prs }}
       run: node .pr-loop-gate/pr-loop/gate.mjs

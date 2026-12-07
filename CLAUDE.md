@@ -14,14 +14,12 @@ over every `run:` block, on every workflow first.
 
 ## Integration branch
 
-`develop`. `main` is the release branch: each push to `develop` refreshes the
-rolling `release/next` PR, and merging it cuts the release; never hand-bump
-`version`, except a `hotfix/…` PR into `main`, which bumps the patch and adds
-its CHANGELOG entry. How: [`README.md`](README.md) § Versions.
+`develop`, and it is live: nothing here is released, and callers use
+`@develop`. How: [`README.md`](README.md) § Versions.
 
 ## Repo rules
 
-- This repo's own stubs call `@develop`, so a body is gated by what it ships
-  before it ships it; a caller elsewhere follows `@v1`.
+- Every stub calls `@develop`, so a body is gated by what it ships before it
+  ships it; `v1` stays frozen for callers not yet moved.
 - Every GitHub-owned action is pinned to a full commit SHA with its version in
   a trailing comment; bump the SHA and the comment together.

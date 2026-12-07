@@ -2,21 +2,36 @@ name: Evaluator
 
 # Thin trigger stub, the same one every repo in the fleet carries: the body is
 # this repo's own _reusable-evaluator-gate.yml, called at `develop` exactly as
-# a target calls it, so this repo is gated by the gate it ships. The check-run
-# reads `evaluator / gate`; the required context is the `Evaluator` commit
-# status the gate writes.
+# a target calls it, so this repo is gated by the gate it ships. The `on:`
+# block is the gate's five events, and it has to live here because GitHub
+# fires them only on the repo where they happen. The required context is the
+# `Evaluator` commit status the gate writes.
 
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, converted_to_draft, synchronize]
-  # `edited` carries the loop: each routine reports by editing its comment.
-  # `created` carries the owner's `/autofix`.
+  # A Routine's answer and the deadline clock name the PR here; so does the
+  # body's own fan-out after a push.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request to gate.
+        required: true
+        type: string
+  # A finished CI run: `build` is build-check.yml.
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+  # The owner's `/autofix` on a PR.
   issue_comment:
-    types: [created, edited]
+    types: [created]
+  push:
+    branches: [develop]
 
-# The called workflow's grant is set within this ceiling; it asks for exactly
-# these four.
+# The called workflow's grant is set within this ceiling: the gate job's four,
+# and actions write for the fan-out's dispatches.
 permissions:
+  actions: write
   contents: read
   issues: write
   pull-requests: write

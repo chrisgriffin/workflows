@@ -817,10 +817,11 @@ describe("_reusable-release-pr.yml — the extra_build_gate_command hook", () =>
   })
 })
 
-// ops#1372 — Chris (2026-10-07): release PRs open as drafts, the Release PR
-// job posts the release PR's Evaluator status itself so the gate never wakes
-// for one, and the merge sweep's dispatch is a step here, not its own job.
-describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatch (ops#1372)", () => {
+// ops#1372: release PRs open as drafts, and the Release PR job posts the
+// release PR's Evaluator status itself so the gate never wakes for one. A
+// merge into develop starts nothing here: the gate's own push event gates
+// every open PR on that base (_reusable-evaluator-gate.yml).
+describe("_reusable-release-pr.yml — draft, own Evaluator check (ops#1372)", () => {
   const wf = yaml.load(text)
   const job = wf.jobs["release-pr"]
   const steps = job.steps
@@ -833,7 +834,7 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
 
   it("posts the Evaluator status on the pushed head with GITHUB_TOKEN, last of the release steps", () => {
     expect(wf.permissions.statuses).toBe("write")
-    const last = steps.at(-2)
+    const last = steps.at(-1)
     expect(last.env.GH_TOKEN).toBe("${{ github.token }}")
     expect(last.env.SHA).toBe("${{ steps.build.outputs.sha }}")
     expect(last.run).toMatch(/statuses\/\$SHA/)
@@ -845,32 +846,8 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
     expect(build.run).toMatch(/sha=\$\(git rev-parse HEAD\)/)
   })
 
-  // workflows#97: run first, a failed dispatch (ops's HTTP 422, 2026-12-04)
-  // stopped release/next from being built. Last, it runs after the release
-  // PR is up to date, and on `always()` even when a release step failed or
-  // the run was cancelled (cancel-in-progress, timeout-minutes).
-  it("dispatches the sweep on push, last, after every release step, even on a cancel (workflows#97)", () => {
-    const dispatch = steps.at(-1)
-    const dispatchIndex = steps.length - 1
-    expect(dispatch.uses).toBe(
-      "chrisgriffin/workflows/.github/actions/dispatch-sweep@develop",
-    )
-    expect(
-      steps.filter(s => (s.uses || "").includes("dispatch-sweep")),
-    ).toHaveLength(1)
-    for (const name of [
-      "Build release branch",
-      "Create or update release PR",
-      "Post the release PR's Evaluator status",
-    ]) {
-      const index = steps.findIndex(s => s.name === name)
-      expect(index).toBeGreaterThan(-1)
-      expect(index).toBeLessThan(dispatchIndex)
-    }
-    expect(dispatch.if).toBe("${{ always() && github.event_name == 'push' }}")
-    expect(dispatch.with.token).toBe(
-      "${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}",
-    )
+  it("sends ops nothing: no sweep dispatch, no ops token", () => {
+    expect(text).not.toMatch(/dispatch-sweep|OPS_GH_TOKEN|TARGET_TOKEN/)
   })
 
   it("starts on a [skip-release] push but builds nothing past in-sync", () => {
@@ -882,15 +859,10 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check, sweep dispatc
 })
 
 describe("_reusable-release-pr.yml — the secrets a caller passes by name", () => {
-  it("declares the release PAT, the dispatch token and its stand-in, and the registry token", () => {
+  it("declares the release PAT and the registry token", () => {
     expect(
       Object.keys(yaml.load(text).on.workflow_call.secrets).sort(),
-    ).toEqual([
-      "NODE_AUTH_TOKEN",
-      "OPS_GH_TOKEN",
-      "RELEASE_PR_TOKEN",
-      "TARGET_TOKEN",
-    ])
+    ).toEqual(["NODE_AUTH_TOKEN", "RELEASE_PR_TOKEN"])
   })
 
   it("commits a lockfile only where the repo keeps one", () => {

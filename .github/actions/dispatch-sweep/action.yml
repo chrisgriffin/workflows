@@ -1,12 +1,13 @@
 # Start ops's conflict sweep (stale-grade-sweep.yml) now, instead of waiting
-# for its 20-minute cron, which GitHub fires hours late (ops#1268). One home
-# for the call (ops#1372): the Release PR job runs it on every push to a
-# repo's develop, and _reusable-merge-sweep.yml runs it for a repo with no
-# Release PR. Scoped to the conflict sweep for the calling repo (#93, ops#2838):
-# a merge needs nothing else at once, a scoped run bills about a minute where a
-# full one bills about two, and the cron does the rest. _reusable-node-ci.yml
-# sends `sweep-red-ci` for a PR whose CI failed (#59): `type` is any type the
-# sweep's one entry point takes (ops#2994), `pr` its PR scope.
+# for its 20-minute cron, which GitHub fires hours late (ops#1268). Only the
+# frozen `v1` bodies call it now, at `develop`: the `v1` Release PR job runs it
+# on every push to a repo's develop, `v1`'s _reusable-merge-sweep.yml runs it
+# for a repo with no Release PR, and `v1`'s _reusable-node-ci.yml sends
+# `sweep-red-ci` for a PR whose CI failed (#59). No body on `develop` calls
+# it: a finished run and a push run the gate in the caller instead (#119). It
+# stays until the last caller leaves `@v1`. Scoped to the conflict sweep for
+# the calling repo by default (#93, ops#2838): `type` is any type the sweep's
+# one entry point takes (ops#2994), `pr` its PR scope.
 name: Dispatch the sweep
 description: Dispatch stale-grade-sweep.yml on chrisgriffin/ops at develop.
 

@@ -1,0 +1,43 @@
+# The fleet's repo standard, run in the caller's checkout by
+# _reusable-node-ci.yml before install: the CLAUDE.md budget (ops#1045) and
+# the docs/ standard (ops#1074). A called workflow cannot read a file out of
+# another repo, but a composite action's own files are on the runner at
+# $GITHUB_ACTION_PATH, so the rules (rules.json), the doc templates
+# (templates/) and both checks have this one home and nothing is pasted.
+# sync-docs.mjs lays the same templates into a checkout.
+#
+# Plain `node`, no setup-node: the runner's own Node runs both checks, which
+# import nothing but Node's built-ins, and the caller's Node version is set
+# up after them.
+name: Repo standard
+description: Budget CLAUDE.md and hold docs/ to the fleet's templates.
+
+inputs:
+  claude-md-budget:
+    description: CLAUDE.md's byte budget. Empty skips the budget.
+    required: false
+    default: ""
+  docs-owed:
+    description: >-
+      Space-separated fleet doc templates the repo owes under docs/ (any of
+      `adr-index architecture releasing testing`). Empty owes none; the rest
+      of the docs/ standard still applies.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Runs regardless of a docs-only PR: a docs-only PR is exactly how
+    # CLAUDE.md grows.
+    - name: Budget CLAUDE.md
+      shell: bash
+      env:
+        BUDGET: ${{ inputs.claude-md-budget }}
+      run: node "$GITHUB_ACTION_PATH/check-claude-md.mjs"
+    - name: Check docs/
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        OWED: ${{ inputs.docs-owed }}
+      run: node "$GITHUB_ACTION_PATH/check-docs.mjs"
