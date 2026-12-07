@@ -133,6 +133,12 @@ describe("check-rules.mjs", () => {
     expect(
       marker.test("- **Commits** are Conventional Commits, one change each."),
     ).toBe(true)
+    for (const restated of [
+      "- Follow Conventional Commits for every commit.",
+      "Commit messages are written as Conventional Commits.",
+      "PR titles use Conventional Commits.",
+    ])
+      expect(marker.test(restated)).toBe(true)
     expect(
       marker.test("version from the Conventional Commits since the last tag"),
     ).toBe(false)
@@ -182,13 +188,22 @@ describe("check-rules.mjs", () => {
   it("fails a home deleted or moved out of a scanned path, and not one outside every scanned path", () => {
     // Scanning the home's directory with the home gone: every rule homed
     // there has lost its one statement.
-    const gone = run(dirname(rule.home), { "shared/agents/other.md": "x" })
+    const other = RULES.find(r => r.home !== rule.home)
+    const gone = run(dirname(rule.home), { [other.home]: "x" })
     expect(gone.code).toBe(1)
     expect(gone.out).toContain(
       `::error file=${rule.home}::is gone, and it is the home of "${rule.name}"`,
     )
     // A caller that scans only its own notes has no copy of the homes.
     expect(run("notes", { "notes/a.md": "x" }).code).toBe(0)
+  })
+
+  it("passes a caller that holds no home and scans its root or an ancestor of the homes", () => {
+    for (const paths of [".", "./", "shared"]) {
+      const r = run(paths, { "README.md": "x", "shared/x.md": "x" })
+      expect(r.out).not.toContain("is gone")
+      expect(r.code).toBe(0)
+    }
   })
 
   it("matches the home's heading as a whole line, not a substring", () => {

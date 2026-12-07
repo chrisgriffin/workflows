@@ -9,9 +9,9 @@
  * because each copy drifts on its own. PATHS are files, or directories
  * scanned for `*.md`. A scanned doc that is not a rule's home and matches
  * its pattern fails. A rule whose home is in this checkout fails unless the
- * home has its `## <section>` heading line and states it; a home missing
- * from a scanned path fails too, since deleting or moving it is how a rule
- * loses its one statement. A named path that does not exist fails, so a
+ * home has its `## <section>` heading line and states it; in a checkout
+ * holding any home, a home missing from a scanned path fails too, since
+ * deleting or moving it is how a rule loses its one statement. A named path that does not exist fails, so a
  * rename cannot turn the scan off. A link inside a scanned directory is
  * skipped, never followed. No PATHS passes: only `check-claude-md.mjs`
  * then holds CLAUDE.md to the rules, and only when the caller budgets it.
@@ -78,6 +78,11 @@ const scannedPath = f =>
     return f === q || q === "" || f.startsWith(`${q}/`)
   })
 
+// The checkout holds the homes (it is ops) when any rule's home is in it.
+// Only then is a missing one gone: a caller scanning its root, or an
+// ancestor of the homes, never had them.
+const homesHere = RULES.some(r => existsSync(r.home))
+
 for (const r of RULES) {
   // `g` or `y` would carry lastIndex from one doc to the next.
   const marker = new RegExp(r.pattern, (r.flags || "").replace(/[gy]/g, ""))
@@ -87,7 +92,7 @@ for (const r of RULES) {
       fail(r.home, `has no "## ${r.section}" line, the home of "${r.name}".`)
     else if (!marker.test(read(r.home)))
       fail(r.home, `§ ${r.section} no longer states "${r.name}".`)
-  } else if (scannedPath(r.home))
+  } else if (homesHere && scannedPath(r.home))
     fail(
       r.home,
       `is gone, and it is the home of "${r.name}": restore it, or move the rule's home in rules.json.`,
