@@ -41,7 +41,10 @@ registry generates each repo's copy from this file:
   `secrets:`, at the same indent; this repo passes none, because its
   `RELEASE_PR_TOKEN` holds the owner's token until
   [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it (the
-  gate's section below).
+  gate's section below). The body prefers the App's token over it.
+
+It passes the two fire tokens and the loop's GitHub App (`LOOP_APP_ID`,
+`LOOP_APP_PRIVATE_KEY`): the body mints the App's token from them (#137).
 
 Every other stub calls its body at `develop` and passes by name only the
 secrets that body declares (each body's section below): a name it does not

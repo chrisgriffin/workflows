@@ -54,4 +54,7 @@ jobs:
     secrets:
       EVALUATOR_FIRE_TOKEN: ${{ secrets.EVALUATOR_FIRE_TOKEN }}
       AUTOFIX_FIRE_TOKEN: ${{ secrets.AUTOFIX_FIRE_TOKEN }}
-      OPS_GH_TOKEN: ${{ secrets.OPS_GH_TOKEN }}
+      # The loop's own GitHub App: the body mints its token from these, so
+      # the gate spends the App's hourly limit, not a person's.
+      LOOP_APP_ID: ${{ secrets.LOOP_APP_ID }}
+      LOOP_APP_PRIVATE_KEY: ${{ secrets.LOOP_APP_PRIVATE_KEY }}

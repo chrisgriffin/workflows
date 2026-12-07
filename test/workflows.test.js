@@ -512,7 +512,7 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
         `    workflows: [${ci.join(", ")}]\n`,
       )
       .replace(
-        /( {6}OPS_GH_TOKEN: .*\n)$/,
+        /( {6}LOOP_APP_PRIVATE_KEY: .*\n)$/,
         target ? `$1      TARGET_TOKEN: \${{ secrets.${target} }}\n` : "$1",
       )
 
@@ -547,12 +547,27 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
     expect(load("build-check.yml").name).toBe("build")
   })
 
+  // ops's fleet/registry.mjs stubsFor appends a repo's TARGET_TOKEN line
+  // after the last secret line, so that line must stay last.
   it("holds its two caller lines where the registry writes them", () => {
     expect(text.match(/^ {4}workflows: \[build\]\n/gm)).toHaveLength(1)
     expect(
-      text.endsWith("      OPS_GH_TOKEN: ${{ secrets.OPS_GH_TOKEN }}\n"),
+      text.endsWith(
+        "      LOOP_APP_PRIVATE_KEY: ${{ secrets.LOOP_APP_PRIVATE_KEY }}\n",
+      ),
     ).toBe(true)
     expect(render(["build"], null)).toBe(text)
+  })
+
+  // chrisgriffin/ops#3094: the gate mints the loop App's token from these,
+  // and prefers it over a caller's TARGET_TOKEN.
+  it("passes the two fire tokens and the loop App's secrets, and no OPS_GH_TOKEN", () => {
+    expect(stub.jobs.evaluator.secrets).toEqual({
+      EVALUATOR_FIRE_TOKEN: "${{ secrets.EVALUATOR_FIRE_TOKEN }}",
+      AUTOFIX_FIRE_TOKEN: "${{ secrets.AUTOFIX_FIRE_TOKEN }}",
+      LOOP_APP_ID: "${{ secrets.LOOP_APP_ID }}",
+      LOOP_APP_PRIVATE_KEY: "${{ secrets.LOOP_APP_PRIVATE_KEY }}",
+    })
   })
 
   it("a caller's copy differs only in its CI names and its TARGET_TOKEN line", () => {
