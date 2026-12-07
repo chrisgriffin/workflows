@@ -29,6 +29,13 @@ name: (reusable) Evaluator Gate
 # `secrets: inherit`):
 #   EVALUATOR_FIRE_TOKEN  # the Evaluator routine's API-trigger token
 #   AUTOFIX_FIRE_TOKEN    # the Autofix routine's API-trigger token
+#   LOOP_APP_ID           # the loop's own GitHub App and its key
+#   LOOP_APP_PRIVATE_KEY  # (chrisgriffin/ops#3094): the gate mints its
+#                         # installation token and uses it as both tokens
+#                         # below, so the loop spends the App's hourly limit,
+#                         # never a person's. A caller that passes them needs
+#                         # neither of the two below.
+# Until a caller's stub passes the App's secrets, the gate falls back to:
 #   OPS_GH_TOKEN          # a token with contents read and actions write on
 #                         # chrisgriffin/ops: it reads the gate script, and
 #                         # the script starts ops's sweep for the PR's event
@@ -67,6 +74,12 @@ on:
         required: false
       TARGET_TOKEN:
         description: A cgio-agent PAT the gate replies on and resolves inline finding threads with (ops#1919), never an owner's token; in ops itself, also the token that reads the gate script.
+        required: false
+      LOOP_APP_ID:
+        description: The loop's GitHub App id (chrisgriffin/ops#3094); with LOOP_APP_PRIVATE_KEY the gate mints the App's installation token and uses it in place of OPS_GH_TOKEN and TARGET_TOKEN.
+        required: false
+      LOOP_APP_PRIVATE_KEY:
+        description: The loop's GitHub App private key, minted with LOOP_APP_ID.
         required: false
 
 jobs:
@@ -140,6 +153,10 @@ jobs:
       statuses: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Whether the caller passed the loop App (chrisgriffin/ops#3094): a step's
+    # `if:` reads env, never a secret.
+    env:
+      LOOP_APP_ID: ${{ secrets.LOOP_APP_ID }}
     steps:
       # Each event names its PR in its own field. Passed as env, never into
       # the shell, and the whole value must be one PR number: a dispatch
@@ -182,14 +199,28 @@ jobs:
             fi
           fi
           echo "prs=$pr" | tee -a "$GITHUB_OUTPUT"
+      # The loop's own token (chrisgriffin/ops#3094): it reads the gate
+      # script, merges, updates the branch and toggles the draft, on the
+      # App's hourly limit. It is revoked when the job ends.
+      - name: Mint the loop App's token
+        id: app
+        if: steps.prs.outputs.prs != '' && env.LOOP_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.LOOP_APP_ID }}
+          private-key: ${{ secrets.LOOP_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - name: Name a caller still on a person's token
+        if: steps.prs.outputs.prs != '' && env.LOOP_APP_ID == ''
+        run: echo "::warning::This repo's evaluator-gate.yml passes no LOOP_APP_ID or LOOP_APP_PRIVATE_KEY, so the gate runs on OPS_GH_TOKEN and TARGET_TOKEN, a person's hourly limit. Re-sync the stub and set the two secrets."
       - if: steps.prs.outputs.prs != ''
         uses: chrisgriffin/workflows/.github/actions/pr-loop-gate@develop
         with:
           github-token: ${{ github.token }}
           evaluator-fire-token: ${{ secrets.EVALUATOR_FIRE_TOKEN }}
           autofix-fire-token: ${{ secrets.AUTOFIX_FIRE_TOKEN }}
-          ops-token: ${{ secrets.OPS_GH_TOKEN || (github.repository == 'chrisgriffin/ops' && secrets.TARGET_TOKEN || '') }}
-          target-token: ${{ secrets.TARGET_TOKEN }}
+          ops-token: ${{ steps.app.outputs.token || secrets.OPS_GH_TOKEN || (github.repository == 'chrisgriffin/ops' && secrets.TARGET_TOKEN || '') }}
+          target-token: ${{ steps.app.outputs.token || secrets.TARGET_TOKEN }}
           prs: ${{ steps.prs.outputs.prs }}
 
   # A push to a base changes every open PR on it (a conflict, a branch

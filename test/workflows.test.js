@@ -259,7 +259,34 @@ echo ${draft}
   })
 
   it("runs the gate only when the step resolved a PR", () => {
-    expect(gate.jobs.gate.steps[1].if).toBe("steps.prs.outputs.prs != ''")
+    for (const step of gate.jobs.gate.steps.slice(1))
+      expect(step.if).toMatch(/^steps\.prs\.outputs\.prs != ''/)
+  })
+
+  // chrisgriffin/ops#3094: the loop shared cgio-agent's hourly limit with
+  // every session and ran it dry. A caller that passes the loop App's two
+  // secrets gets its installation token, from a pinned action, as both the
+  // token that reads the script and the fleet token; one that does not is
+  // warned and runs on its PATs until its stub is re-synced.
+  it("mints the loop App's token when the caller passes the App, and warns when it does not", () => {
+    const [, mint, warn] = gate.jobs.gate.steps
+    expect(gate.on.workflow_call.secrets.LOOP_APP_ID.required).toBe(false)
+    expect(gate.on.workflow_call.secrets.LOOP_APP_PRIVATE_KEY.required).toBe(
+      false,
+    )
+    expect(gate.jobs.gate.env).toEqual({
+      LOOP_APP_ID: "${{ secrets.LOOP_APP_ID }}",
+    })
+    expect(mint.id).toBe("app")
+    expect(mint.if).toBe("steps.prs.outputs.prs != '' && env.LOOP_APP_ID != ''")
+    expect(mint.uses).toMatch(/^actions\/create-github-app-token@[0-9a-f]{40}$/)
+    expect(mint.with).toEqual({
+      "app-id": "${{ secrets.LOOP_APP_ID }}",
+      "private-key": "${{ secrets.LOOP_APP_PRIVATE_KEY }}",
+      owner: "${{ github.repository_owner }}",
+    })
+    expect(warn.if).toBe("steps.prs.outputs.prs != '' && env.LOOP_APP_ID == ''")
+    expect(warn.run).toMatch(/^echo "::warning::.*LOOP_APP_ID/)
   })
 
   it("reads every event field as env, never interpolated into the shell", () => {
@@ -278,20 +305,21 @@ echo ${draft}
 
   it("runs the pr-loop-gate action at develop with the resolved PRs, both fire tokens, the token that reads the script, and the user token that resolves a thread", () => {
     const steps = gate.jobs.gate.steps
-    expect(steps).toHaveLength(2)
-    expect(steps[1].uses).toBe(
+    expect(steps).toHaveLength(4)
+    expect(steps[3].uses).toBe(
       "chrisgriffin/workflows/.github/actions/pr-loop-gate@develop",
     )
-    expect(steps[1].with).toEqual({
+    expect(steps[3].with).toEqual({
       "github-token": "${{ github.token }}",
       "evaluator-fire-token": "${{ secrets.EVALUATOR_FIRE_TOKEN }}",
       "autofix-fire-token": "${{ secrets.AUTOFIX_FIRE_TOKEN }}",
-      // Only ops reads the script with TARGET_TOKEN: a target missing
+      // The loop App's token first (chrisgriffin/ops#3094). Without it, only
+      // ops reads the script with TARGET_TOKEN: a target missing
       // OPS_GH_TOKEN gets the red job that names it.
       "ops-token":
-        "${{ secrets.OPS_GH_TOKEN || (github.repository == 'chrisgriffin/ops' && secrets.TARGET_TOKEN || '') }}",
-      // ops#1919: only a user token may resolve a review thread.
-      "target-token": "${{ secrets.TARGET_TOKEN }}",
+        "${{ steps.app.outputs.token || secrets.OPS_GH_TOKEN || (github.repository == 'chrisgriffin/ops' && secrets.TARGET_TOKEN || '') }}",
+      // ops#1919: a user token, or now the App's, resolves a review thread.
+      "target-token": "${{ steps.app.outputs.token || secrets.TARGET_TOKEN }}",
       prs: "${{ steps.prs.outputs.prs }}",
     })
   })
