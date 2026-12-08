@@ -172,8 +172,7 @@ jobs:
               ...context.repo,
               issue_number: (p.issue || p.pull_request).number,
               body:
-                `⏳ Seen, working on a reply to [this](${source.html_url}). ` +
-                `This comment is replaced by it.\n\n` +
+                `<!-- pending-reply -->⏳ Replying to [your comment](${source.html_url}). ` +
                 `<!-- reply:placeholder ${context.eventName} ${source.id} -->`,
             })
             core.setOutput('id', String(data.id))

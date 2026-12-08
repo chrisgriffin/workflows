@@ -137,13 +137,15 @@ describe("the detect step", () => {
 describe("the placeholder", () => {
   const post = step("Post the placeholder")
   // The responder in chrisgriffin/ops reads a placeholder as pending while
-  // its body still starts with this text (ops#1361); the two sides agree
-  // on it by this literal.
-  const PENDING = "⏳ Seen, working on a reply"
+  // its body starts with this marker (ops#3211, workflows#144); the two
+  // sides agree on it by this literal.
+  const PENDING = "<!-- pending-reply -->⏳"
 
   it("is posted only on a detected reply, with the marker, and its id is dispatched", () => {
     expect(post).toContain("steps.detect.outputs.reply == 'true'")
-    expect(post).toContain(`\`${PENDING} to [this]`)
+    expect(post).toContain(`\`${PENDING} Replying to [your comment](`)
+    expect(post).not.toContain("Seen, working on a reply")
+    expect(post).not.toContain("\\n\\n")
     expect(post).toContain("<!-- reply:placeholder ")
     expect(text).toContain('-f placeholder_id="$PLACEHOLDER_ID"')
     expect(text).not.toContain("content: 'eyes'")
