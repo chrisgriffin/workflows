@@ -160,6 +160,10 @@ jobs:
       # mention.yml finds it; its comment id is what the dispatch carries.
       # No placeholder at all means the trigger never matched; a ⏳ that never
       # changes means the dispatch failed — check this run first.
+      # A comment in a review thread gets its placeholder, and so its answer,
+      # as a reply in that thread, dispatched as `r<id>` (ops#3220); the
+      # API replies only to a thread's first comment. Any other event's
+      # placeholder is a PR or issue comment.
       - name: Post the placeholder
         id: placeholder
         if: steps.detect.outputs.reply == 'true'
@@ -168,16 +172,27 @@ jobs:
           script: |
             const p = context.payload
             const source = p.comment || p.review || p.issue
-            const { data } = await github.rest.issues.createComment({
-              ...context.repo,
-              issue_number: (p.issue || p.pull_request).number,
-              body:
-                // The marker on its own line: one leading the text makes the
-                // line an HTML block, raw text with no link.
-                `<!-- pending-reply -->\n⏳ Replying to [your comment](${source.html_url}). ` +
-                `<!-- reply:placeholder ${context.eventName} ${source.id} -->`,
-            })
-            core.setOutput('id', String(data.id))
+            const body =
+              // The marker on its own line: one leading the text makes the
+              // line an HTML block, raw text with no link.
+              `<!-- pending-reply -->\n⏳ Replying to [your comment](${source.html_url}). ` +
+              `<!-- reply:placeholder ${context.eventName} ${source.id} -->`
+            if (context.eventName === 'pull_request_review_comment') {
+              const { data } = await github.rest.pulls.createReplyForReviewComment({
+                ...context.repo,
+                pull_number: p.pull_request.number,
+                comment_id: source.in_reply_to_id || source.id,
+                body,
+              })
+              core.setOutput('id', `r${data.id}`)
+            } else {
+              const { data } = await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: (p.issue || p.pull_request).number,
+                body,
+              })
+              core.setOutput('id', String(data.id))
+            }
 
       # Only identifiers cross the boundary — never the comment text. The
       # operator's agent fetches the body itself with `gh`. Passing untrusted

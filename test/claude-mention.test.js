@@ -152,6 +152,90 @@ describe("the placeholder", () => {
     expect(text).not.toContain("content: 'eyes'")
   })
 
+  // Runs the step's script with a fake client: which call it makes, and the
+  // id it dispatches.
+  const runPost = async (eventName, payload) => {
+    const script = doc.jobs.dispatch.steps.find(
+      s => s.name === "Post the placeholder",
+    ).with.script
+    const calls = []
+    const out = {}
+    const github = {
+      rest: {
+        issues: {
+          createComment: async a => (
+            calls.push(["issue", a]),
+            { data: { id: 11 } }
+          ),
+        },
+        pulls: {
+          createReplyForReviewComment: async a => (
+            calls.push(["thread", a]),
+            { data: { id: 22 } }
+          ),
+        },
+      },
+    }
+    const context = { eventName, payload, repo: { owner: "o", repo: "r" } }
+    const core = { setOutput: (k, v) => (out[k] = v) }
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+    await new AsyncFunction("github", "context", "core", script)(
+      github,
+      context,
+      core,
+    )
+    return { calls, out }
+  }
+
+  it("replies in the review thread a comment was written in, dispatched as r<id> (ops#3220)", async () => {
+    const { calls, out } = await runPost("pull_request_review_comment", {
+      pull_request: { number: 7 },
+      comment: { id: 9, in_reply_to_id: 5, html_url: "u" },
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0]).toBe("thread")
+    expect(calls[0][1]).toMatchObject({ pull_number: 7, comment_id: 5 })
+    // As posted: the marker, a real newline, then the copy.
+    expect(calls[0][1].body).toMatch(
+      /^<!-- pending-reply -->\n⏳ Replying to \[your comment\]\(u\)\. /,
+    )
+    expect(calls[0][1].body).toContain(
+      "<!-- reply:placeholder pull_request_review_comment 9 -->",
+    )
+    expect(out.id).toBe("r22")
+  })
+
+  it("replies to a thread's first comment by its own id", async () => {
+    const { calls } = await runPost("pull_request_review_comment", {
+      pull_request: { number: 7 },
+      comment: { id: 9, html_url: "u" },
+    })
+    expect(calls[0][1].comment_id).toBe(9)
+  })
+
+  it.each([
+    [
+      "issue_comment",
+      { issue: { number: 7 }, comment: { id: 9, html_url: "u" } },
+    ],
+    [
+      "pull_request_review",
+      { pull_request: { number: 7 }, review: { id: 9, html_url: "u" } },
+    ],
+  ])(
+    "posts a %s's placeholder as a thread comment, its bare id dispatched",
+    async (e, payload) => {
+      const { calls, out } = await runPost(e, payload)
+      expect(calls).toHaveLength(1)
+      expect(calls[0][0]).toBe("issue")
+      expect(calls[0][1].issue_number).toBe(7)
+      expect(calls[0][1].body).toMatch(
+        /^<!-- pending-reply -->\n⏳ Replying to \[your comment\]\(u\)\. /,
+      )
+      expect(out.id).toBe("11")
+    },
+  )
+
   it("needs both issues and pull-requests write: on a PR thread the comment 403s without the second", () => {
     expect(doc.permissions).toEqual({
       issues: "write",
