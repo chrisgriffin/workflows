@@ -76,6 +76,8 @@ describe("the conflict PR", () => {
     expect(mergeStep().run).toMatch(
       /gh pr edit "\$BRANCH" --add-reviewer chrisgriffin 2>\/dev\/null \|\| true/,
     )
+    // ops#3246: only the conflict PR asks for him.
+    expect(mergeStep().run).toMatch(/markers still in it.*" review$/m)
   })
 })
 
@@ -236,11 +238,24 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
     expect(calls).not.toMatch(/conflict markers still in it/i)
   })
 
-  it("warns in the log, so the cause is visible in the run", () => {
+  it("notes the refusal in the log, so the cause is visible in the run", () => {
     const { work } = makeRepos({ refuseDevelop: true })
     const shim = ghShim()
     const r = runStep({ work, shim })
-    expect(r.stdout + r.stderr).toContain("::warning::")
+    expect(r.stdout + r.stderr).toContain("::notice::")
     expect(r.stdout + r.stderr).toMatch(/refused/i)
+    expect(r.stdout + r.stderr).not.toMatch(/bypass actor/i)
+  })
+
+  // workflows#148, ops#3246: the merge lane merges a clean sync; it asks
+  // Chris for nothing.
+  it("asks Chris for nothing: no reviewer, and the body says the lane merges it", () => {
+    const { work } = makeRepos({ refuseDevelop: true })
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+    const calls = ghCalls(shim.log)
+    expect(calls).not.toContain("--add-reviewer")
+    expect(calls).toMatch(/merge lane merges it/)
+    expect(calls).not.toMatch(/human merge|bypass actor/i)
   })
 })

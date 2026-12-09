@@ -5,8 +5,9 @@ name: (reusable) Sync main to develop
 # reusable workflows").
 #
 # After every push to main (a merged promotion PR), merge main back into develop
-# so the two branches never diverge. Clean merges push straight to develop; a
-# conflicting merge opens a PR for manual resolution instead of failing silently.
+# so the two branches never diverge. A bot's push to develop is refused
+# (ops#3034), so a clean merge opens a PR the merge lane merges itself, its
+# files being main's (ops#3246); a conflicting merge opens a PR for Chris.
 #
 # Authenticates with TARGET_TOKEN, falling back to RELEASE_PR_TOKEN, falling
 # back to GITHUB_TOKEN (ops#429, ops#435). Every repo in the fleet carries one
@@ -46,7 +47,8 @@ name: (reusable) Sync main to develop
 # inline on `gh pr create`: the PR's author is the active token's actor, and
 # when that is the reviewer GitHub hard-rejects the request from a PR's own
 # author — that used to fail the whole `gh pr create` call inline, silently
-# leaving the conflict branch pushed with no PR at all.
+# leaving the conflict branch pushed with no PR at all. Only the conflict
+# PR requests him; a clean one asks him for nothing (workflows#148).
 
 on:
   workflow_call:
@@ -114,7 +116,11 @@ jobs:
               --base develop \
               --head "$BRANCH"
             gh pr edit "$BRANCH" --add-label no-issue 2>/dev/null || true
-            gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
+            # Only a conflict needs Chris: a clean sync's files are main's,
+            # which the merge lane merges itself (ops#3246).
+            if [ "$2" = "review" ]; then
+              gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
+            fi
           }
 
           if git merge origin/main --no-edit -m "chore: sync main to develop [skip-release]"; then
@@ -133,13 +139,11 @@ jobs:
             if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
               echo "Pushed the sync merge directly to develop."
             else
-              echo "::warning::Direct push to develop was refused — opening a PR instead. Add a bypass actor to this repo's develop ruleset if direct pushes should work (ops#524)."
+              echo "::notice::develop's ruleset refused the push, as it does for every bot (ops#3034): opening a PR the merge lane merges (ops#3246)."
               git reset --hard HEAD
               open_sync_pr "Automated sync of \`main\` → \`develop\`.
 
-          The merge is **clean** — this branch is ready to merge as-is. It exists only because pushing straight to \`develop\` was refused by that branch's ruleset, which names no bypass actor (ops#523).
-
-          To let the sync push directly again, add a bypass actor to the \`develop\` ruleset. Until then this PR is the sync, and it needs a human merge each release."
+          The merge is **clean**: every file it changes is \`main\`'s, which is already merged, so the PR loop's merge lane merges it once the Evaluator passes it (ops#3246). It is a PR because \`develop\`'s ruleset refuses a bot's push (ops#3034)."
             fi
           else
             git merge --abort
@@ -147,5 +151,5 @@ jobs:
               git add -A
               git commit --no-edit
             fi
-            open_sync_pr "Automated sync of \`main\` → \`develop\`. Conflicts were detected: this branch carries the merge commit **with conflict markers still in it** — resolve them here and merge."
+            open_sync_pr "Automated sync of \`main\` → \`develop\`. Conflicts were detected: this branch carries the merge commit **with conflict markers still in it** — resolve them here and merge." review
           fi
