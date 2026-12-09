@@ -155,11 +155,13 @@ jobs:
 
           The merge is **clean** and every file it changes is byte for byte \`main\`'s, which is already merged, so the PR loop's merge lane merges it once the Evaluator passes it (ops#3246). It is a PR because \`develop\`'s ruleset refuses a bot's push (ops#3034)."
               else
+                # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+                LIST=$(printf '%s\n' "$MIXED" | sed 's/.*/- `&`/')
                 open_sync_pr "Automated sync of \`main\` → \`develop\`.
 
           The merge is **clean**, with no conflict markers, but these files combine \`develop\`'s and \`main\`'s changes, so they are neither side's version: review them before merging.
 
-          $(printf '%s\n' "$MIXED" | sed 's/.*/- `&`/')" review
+          $LIST" review
               fi
             fi
           else
