@@ -138,8 +138,9 @@ describe("the placeholder", () => {
   const post = step("Post the placeholder")
   // The responder in chrisgriffin/ops reads a placeholder as pending while
   // its body starts with this marker (ops#3211, workflows#144); the two
-  // sides agree on it by this literal.
-  const PENDING = "<!-- pending-reply -->⏳"
+  // sides agree on it by this literal. A newline follows the marker, or
+  // GitHub renders the line as raw text with no link.
+  const PENDING = "<!-- pending-reply -->\\n⏳"
 
   it("is posted only on a detected reply, with the marker, and its id is dispatched", () => {
     expect(post).toContain("steps.detect.outputs.reply == 'true'")

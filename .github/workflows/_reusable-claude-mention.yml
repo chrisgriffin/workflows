@@ -172,7 +172,9 @@ jobs:
               ...context.repo,
               issue_number: (p.issue || p.pull_request).number,
               body:
-                `<!-- pending-reply -->⏳ Replying to [your comment](${source.html_url}). ` +
+                // The marker on its own line: one leading the text makes the
+                // line an HTML block, raw text with no link.
+                `<!-- pending-reply -->\n⏳ Replying to [your comment](${source.html_url}). ` +
                 `<!-- reply:placeholder ${context.eventName} ${source.id} -->`,
             })
             core.setOutput('id', String(data.id))
