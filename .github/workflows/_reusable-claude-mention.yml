@@ -173,8 +173,9 @@ jobs:
             const p = context.payload
             const source = p.comment || p.review || p.issue
             const body =
-              `⏳ Seen, working on a reply to [this](${source.html_url}). ` +
-              `This comment is replaced by it.\n\n` +
+              // The marker on its own line: one leading the text makes the
+              // line an HTML block, raw text with no link.
+              `<!-- pending-reply -->\n⏳ Replying to [your comment](${source.html_url}). ` +
               `<!-- reply:placeholder ${context.eventName} ${source.id} -->`
             if (context.eventName === 'pull_request_review_comment') {
               const { data } = await github.rest.pulls.createReplyForReviewComment({

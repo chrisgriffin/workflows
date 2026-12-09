@@ -137,13 +137,16 @@ describe("the detect step", () => {
 describe("the placeholder", () => {
   const post = step("Post the placeholder")
   // The responder in chrisgriffin/ops reads a placeholder as pending while
-  // its body still starts with this text (ops#1361); the two sides agree
-  // on it by this literal.
-  const PENDING = "⏳ Seen, working on a reply"
+  // its body starts with this marker (ops#3211, workflows#144); the two
+  // sides agree on it by this literal. A newline follows the marker, or
+  // GitHub renders the line as raw text with no link.
+  const PENDING = "<!-- pending-reply -->\\n⏳"
 
   it("is posted only on a detected reply, with the marker, and its id is dispatched", () => {
     expect(post).toContain("steps.detect.outputs.reply == 'true'")
-    expect(post).toContain(`\`${PENDING} to [this]`)
+    expect(post).toContain(`\`${PENDING} Replying to [your comment](`)
+    expect(post).not.toContain("Seen, working on a reply")
+    expect(post).not.toContain("\\n\\n")
     expect(post).toContain("<!-- reply:placeholder ")
     expect(text).toContain('-f placeholder_id="$PLACEHOLDER_ID"')
     expect(text).not.toContain("content: 'eyes'")
@@ -192,7 +195,10 @@ describe("the placeholder", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0][0]).toBe("thread")
     expect(calls[0][1]).toMatchObject({ pull_number: 7, comment_id: 5 })
-    expect(calls[0][1].body).toContain(`${PENDING} to [this](u)`)
+    // As posted: the marker, a real newline, then the copy.
+    expect(calls[0][1].body).toMatch(
+      /^<!-- pending-reply -->\n⏳ Replying to \[your comment\]\(u\)\. /,
+    )
     expect(calls[0][1].body).toContain(
       "<!-- reply:placeholder pull_request_review_comment 9 -->",
     )
@@ -223,6 +229,9 @@ describe("the placeholder", () => {
       expect(calls).toHaveLength(1)
       expect(calls[0][0]).toBe("issue")
       expect(calls[0][1].issue_number).toBe(7)
+      expect(calls[0][1].body).toMatch(
+        /^<!-- pending-reply -->\n⏳ Replying to \[your comment\]\(u\)\. /,
+      )
       expect(out.id).toBe("11")
     },
   )
