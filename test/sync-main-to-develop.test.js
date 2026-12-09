@@ -93,7 +93,7 @@ function mergeStep() {
  * actor, reproduced. Other refs (the sync/* branch) are accepted, exactly as
  * on a real repo where only `develop` and `main` are covered.
  */
-function makeRepos({ refuseDevelop }) {
+function makeRepos({ refuseDevelop, developEditsOtherHunk = false }) {
   const origin = tmp("sync-origin-")
   git(origin, "init", "-q", "--bare", "-b", "develop")
 
@@ -101,18 +101,28 @@ function makeRepos({ refuseDevelop }) {
   git(work, "init", "-q", "-b", "develop")
   git(work, "config", "user.email", "t@t")
   git(work, "config", "user.name", "t")
-  writeFileSync(join(work, "package.json"), '{"version":"0.11.0"}\n')
+  const pkg = (version, name) =>
+    `{\n  "version": "${version}",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "name": "${name}"\n}\n`
+  writeFileSync(join(work, "package.json"), pkg("0.11.0", "x"))
   git(work, "add", "-A")
   git(work, "commit", "-qm", "base")
   git(work, "push", "-q", origin, "develop")
 
   // main moves ahead, as after a release.
   git(work, "checkout", "-q", "-b", "main")
-  writeFileSync(join(work, "package.json"), '{"version":"0.12.0"}\n')
+  writeFileSync(join(work, "package.json"), pkg("0.12.0", "x"))
   git(work, "add", "-A")
   git(work, "commit", "-qm", "chore: release v0.12.0")
   git(work, "push", "-q", origin, "main")
   git(work, "checkout", "-q", "develop")
+
+  // develop edits another hunk of the same file after the release was cut:
+  // the merge is clean, and the merged file is neither side's.
+  if (developEditsOtherHunk) {
+    writeFileSync(join(work, "package.json"), pkg("0.11.0", "y"))
+    git(work, "commit", "-qam", "feat: rename")
+    git(work, "push", "-q", origin, "develop")
+  }
 
   if (refuseDevelop) {
     const hook = join(origin, "hooks", "pre-receive")
@@ -257,5 +267,33 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
     expect(calls).not.toContain("--add-reviewer")
     expect(calls).toMatch(/merge lane merges it/)
     expect(calls).not.toMatch(/human merge|bypass actor/i)
+  })
+
+  // workflows#149: a clean merge is not proof the files are main's. When
+  // develop and main edited different hunks of one file, the merged file is
+  // neither side's, the lane refuses it (ops#3246), and Chris must see it.
+  it("requests Chris and names the file when a clean merge mixes both sides of it", () => {
+    const { origin, work } = makeRepos({
+      refuseDevelop: true,
+      developEditsOtherHunk: true,
+    })
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+
+    const sync = git(
+      origin,
+      "for-each-ref",
+      "--format=%(refname:strip=2)",
+      "refs/heads/sync",
+    )
+    const merged = git(origin, "show", `${sync}:package.json`)
+    expect(merged).toContain("0.12.0")
+    expect(merged).toContain('"y"')
+
+    const calls = ghCalls(shim.log)
+    expect(calls).toContain("--add-reviewer chrisgriffin")
+    expect(calls).toContain("- `package.json`")
+    expect(calls).not.toMatch(/byte for byte|merge lane merges it/)
+    expect(calls).not.toMatch(/conflict markers still in it/i)
   })
 })

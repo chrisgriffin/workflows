@@ -6,8 +6,10 @@ name: (reusable) Sync main to develop
 #
 # After every push to main (a merged promotion PR), merge main back into develop
 # so the two branches never diverge. A bot's push to develop is refused
-# (ops#3034), so a clean merge opens a PR the merge lane merges itself, its
-# files being main's (ops#3246); a conflicting merge opens a PR for Chris.
+# (ops#3034), so the merge opens a PR. When every file it changes is byte for
+# byte main's, the merge lane merges it itself (ops#3246). A clean merge can
+# still mix both sides inside one file (develop and main edited different hunks
+# of it), and a conflicting merge carries markers: both open a PR for Chris.
 #
 # Authenticates with TARGET_TOKEN, falling back to RELEASE_PR_TOKEN, falling
 # back to GITHUB_TOKEN (ops#429, ops#435). Every repo in the fleet carries one
@@ -99,9 +101,9 @@ jobs:
           # The token enters git per push, as a header, never .git/config.
           AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
 
-          # Open a PR carrying whatever is on HEAD, for a human to merge.
-          # Used by BOTH fallbacks: a conflicting merge, and a clean merge
-          # whose push `develop`'s ruleset refuses (ops#523).
+          # Open a PR carrying whatever is on HEAD. Used by BOTH fallbacks: a
+          # conflicting merge, and a clean merge whose push `develop`'s ruleset
+          # refuses (ops#523). A second argument `review` requests Chris.
           open_sync_pr() {
             BRANCH="sync/main-to-develop-$(TZ='America/Los_Angeles' date +%Y%m%d%H%M%S)"
             git checkout -b "$BRANCH"
@@ -116,8 +118,8 @@ jobs:
               --base develop \
               --head "$BRANCH"
             gh pr edit "$BRANCH" --add-label no-issue 2>/dev/null || true
-            # Only a conflict needs Chris: a clean sync's files are main's,
-            # which the merge lane merges itself (ops#3246).
+            # Only a PR whose files are not all main's needs Chris; one whose
+            # files are main's the merge lane merges itself (ops#3246).
             if [ "$2" = "review" ]; then
               gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
             fi
@@ -139,11 +141,26 @@ jobs:
             if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
               echo "Pushed the sync merge directly to develop."
             else
-              echo "::notice::develop's ruleset refused the push, as it does for every bot (ops#3034): opening a PR the merge lane merges (ops#3246)."
+              echo "::notice::develop's ruleset refused the push, as it does for every bot (ops#3034): opening a PR instead."
               git reset --hard HEAD
-              open_sync_pr "Automated sync of \`main\` → \`develop\`.
+              # A clean merge is not proof the files are main's: develop and
+              # main may have edited different hunks of one file, and the
+              # merged file is then neither side's. Those files are the ones
+              # the merge changed on develop that still differ from main.
+              MIXED=$(comm -12 \
+                <(git diff --name-only HEAD^1 HEAD | sort) \
+                <(git diff --name-only origin/main HEAD | sort))
+              if [ -z "$MIXED" ]; then
+                open_sync_pr "Automated sync of \`main\` → \`develop\`.
 
-          The merge is **clean**: every file it changes is \`main\`'s, which is already merged, so the PR loop's merge lane merges it once the Evaluator passes it (ops#3246). It is a PR because \`develop\`'s ruleset refuses a bot's push (ops#3034)."
+          The merge is **clean** and every file it changes is byte for byte \`main\`'s, which is already merged, so the PR loop's merge lane merges it once the Evaluator passes it (ops#3246). It is a PR because \`develop\`'s ruleset refuses a bot's push (ops#3034)."
+              else
+                open_sync_pr "Automated sync of \`main\` → \`develop\`.
+
+          The merge is **clean**, with no conflict markers, but these files combine \`develop\`'s and \`main\`'s changes, so they are neither side's version: review them before merging.
+
+          $(printf '%s\n' "$MIXED" | sed 's/.*/- `&`/')" review
+              fi
             fi
           else
             git merge --abort
