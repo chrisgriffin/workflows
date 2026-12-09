@@ -5,8 +5,11 @@ name: (reusable) Sync main to develop
 # reusable workflows").
 #
 # After every push to main (a merged promotion PR), merge main back into develop
-# so the two branches never diverge. Clean merges push straight to develop; a
-# conflicting merge opens a PR for manual resolution instead of failing silently.
+# so the two branches never diverge. A bot's push to develop is refused
+# (ops#3034), so the merge opens a PR. When every file it changes is byte for
+# byte main's, the merge lane merges it itself (ops#3246). A clean merge can
+# still mix both sides inside one file (develop and main edited different hunks
+# of it), and a conflicting merge carries markers: both open a PR for Chris.
 #
 # Authenticates with TARGET_TOKEN, falling back to RELEASE_PR_TOKEN, falling
 # back to GITHUB_TOKEN (ops#429, ops#435). Every repo in the fleet carries one
@@ -46,7 +49,8 @@ name: (reusable) Sync main to develop
 # inline on `gh pr create`: the PR's author is the active token's actor, and
 # when that is the reviewer GitHub hard-rejects the request from a PR's own
 # author — that used to fail the whole `gh pr create` call inline, silently
-# leaving the conflict branch pushed with no PR at all.
+# leaving the conflict branch pushed with no PR at all. Only the conflict
+# PR requests him; a clean one asks him for nothing (workflows#148).
 
 on:
   workflow_call:
@@ -97,9 +101,9 @@ jobs:
           # The token enters git per push, as a header, never .git/config.
           AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
 
-          # Open a PR carrying whatever is on HEAD, for a human to merge.
-          # Used by BOTH fallbacks: a conflicting merge, and a clean merge
-          # whose push `develop`'s ruleset refuses (ops#523).
+          # Open a PR carrying whatever is on HEAD. Used by BOTH fallbacks: a
+          # conflicting merge, and a clean merge whose push `develop`'s ruleset
+          # refuses (ops#523). A second argument `review` requests Chris.
           open_sync_pr() {
             BRANCH="sync/main-to-develop-$(TZ='America/Los_Angeles' date +%Y%m%d%H%M%S)"
             git checkout -b "$BRANCH"
@@ -114,7 +118,11 @@ jobs:
               --base develop \
               --head "$BRANCH"
             gh pr edit "$BRANCH" --add-label no-issue 2>/dev/null || true
-            gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
+            # Only a PR whose files are not all main's needs Chris; one whose
+            # files are main's the merge lane merges itself (ops#3246).
+            if [ "$2" = "review" ]; then
+              gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
+            fi
           }
 
           if git merge origin/main --no-edit -m "chore: sync main to develop [skip-release]"; then
@@ -133,13 +141,28 @@ jobs:
             if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
               echo "Pushed the sync merge directly to develop."
             else
-              echo "::warning::Direct push to develop was refused — opening a PR instead. Add a bypass actor to this repo's develop ruleset if direct pushes should work (ops#524)."
+              echo "::notice::develop's ruleset refused the push, as it does for every bot (ops#3034): opening a PR instead."
               git reset --hard HEAD
-              open_sync_pr "Automated sync of \`main\` → \`develop\`.
+              # A clean merge is not proof the files are main's: develop and
+              # main may have edited different hunks of one file, and the
+              # merged file is then neither side's. Those files are the ones
+              # the merge changed on develop that still differ from main.
+              MIXED=$(comm -12 \
+                <(git diff --name-only HEAD^1 HEAD | sort) \
+                <(git diff --name-only origin/main HEAD | sort))
+              if [ -z "$MIXED" ]; then
+                open_sync_pr "Automated sync of \`main\` → \`develop\`.
 
-          The merge is **clean** — this branch is ready to merge as-is. It exists only because pushing straight to \`develop\` was refused by that branch's ruleset, which names no bypass actor (ops#523).
+          The merge is **clean** and every file it changes is byte for byte \`main\`'s, which is already merged, so the PR loop's merge lane merges it once the Evaluator passes it (ops#3246). It is a PR because \`develop\`'s ruleset refuses a bot's push (ops#3034)."
+              else
+                # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+                LIST=$(printf '%s\n' "$MIXED" | sed 's/.*/- `&`/')
+                open_sync_pr "Automated sync of \`main\` → \`develop\`.
 
-          To let the sync push directly again, add a bypass actor to the \`develop\` ruleset. Until then this PR is the sync, and it needs a human merge each release."
+          The merge is **clean**, with no conflict markers, but these files combine \`develop\`'s and \`main\`'s changes, so they are neither side's version: review them before merging.
+
+          $LIST" review
+              fi
             fi
           else
             git merge --abort
@@ -147,5 +170,5 @@ jobs:
               git add -A
               git commit --no-edit
             fi
-            open_sync_pr "Automated sync of \`main\` → \`develop\`. Conflicts were detected: this branch carries the merge commit **with conflict markers still in it** — resolve them here and merge."
+            open_sync_pr "Automated sync of \`main\` → \`develop\`. Conflicts were detected: this branch carries the merge commit **with conflict markers still in it** — resolve them here and merge." review
           fi
