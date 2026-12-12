@@ -384,6 +384,8 @@ jobs:
         with:
           node-version: ${{ inputs.node_version }}
 
+      - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+
       - name: Publish to the VS Code Marketplace and Open VSX
         env:
           REPO: ${{ github.repository }}

@@ -314,8 +314,8 @@ jobs:
 - `.github/actions/setup-npm` — installs the fleet's npm over the one
   setup-node brings, the one place its version (`NPM_VERSION`) is written.
   Node 22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote;
-  every job here that installs a repo's dependencies runs it first
-  (workflows#151), and chrisgriffin/ops's Routine prep reads its version.
+  every workflow job here that sets up Node runs it right after, before any
+  install or `npx` (workflows#151).
 - `.github/actions/pr-loop-gate` — checks the gate script out of
   the operator repo at `develop` with `ops-token` and runs it with the PRs in
   `prs` as `GATE_PRS`; used by the Evaluator gate.

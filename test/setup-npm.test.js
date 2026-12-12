@@ -2,10 +2,10 @@
  * @jest-environment node
  *
  * The fleet's npm (workflows#151): `.github/actions/setup-npm` is the one
- * place its version is written, and every job here that installs a repo's
- * dependencies runs it after setup-node and before the install. Node 22
- * bundles npm 10, whose `npm ci` refused a lockfile npm 11 wrote on the Mac
- * (weather-star#42); a job that installs without it brings that back.
+ * place its version is written, and every workflow job here that sets up
+ * Node runs it after setup-node and before any install. Node 22 bundles
+ * npm 10, whose `npm ci` refused a lockfile npm 11 wrote on the Mac
+ * (weather-star#42); a job that sets up Node without it brings that back.
  */
 const { readFileSync, readdirSync } = require("fs")
 const { join } = require("path")
@@ -61,27 +61,30 @@ describe("the setup-npm action", () => {
   })
 })
 
-describe("every job that installs dependencies", () => {
+describe("every workflow job that sets up Node (workflows#151)", () => {
+  const nodeJobs = jobs.filter(j => j.steps.some(setsUpNode))
+
   test("there are such jobs to check", () => {
-    expect(installing.map(j => `${j.file}:${j.name}`)).toEqual(
+    expect(nodeJobs.map(j => `${j.file}:${j.name}`)).toEqual(
       expect.arrayContaining([
         "_reusable-node-ci.yml:ci",
         "_reusable-release-pr.yml:release-pr",
         "_reusable-create-github-release.yml:release",
+        "_reusable-create-github-release.yml:marketplace",
         "build-check.yml:ci",
       ]),
     )
+    expect(installing.every(j => nodeJobs.includes(j))).toBe(true)
   })
 
-  test.each(installing.map(j => [`${j.file}:${j.name}`, j]))(
+  test.each(nodeJobs.map(j => [`${j.file}:${j.name}`, j]))(
     "%s runs setup-npm after setup-node and before its first install",
     (_, { steps }) => {
       const node = steps.findIndex(setsUpNode)
       const npm = steps.findIndex(setsUpNpm)
       const install = steps.findIndex(installs)
-      expect(node).toBeGreaterThanOrEqual(0)
       expect(npm).toBeGreaterThan(node)
-      expect(npm).toBeLessThan(install)
+      if (install >= 0) expect(npm).toBeLessThan(install)
     },
   )
 
