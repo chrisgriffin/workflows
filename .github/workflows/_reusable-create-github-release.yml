@@ -169,6 +169,9 @@ jobs:
           registry-url: ${{ inputs.npm_registry_url }}
           scope: ${{ inputs.npm_scope }}
 
+      - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+        if: inputs.build_command != ''
+
       - name: Build release artifacts
         if: inputs.build_command != ''
         run: ${{ inputs.build_command }}

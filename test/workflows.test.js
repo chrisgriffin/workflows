@@ -687,10 +687,11 @@ describe("no sweep dispatch", () => {
     "README.md",
   ].sort()
 
-  it("the actions directory holds pr-loop-gate and repo-standard only", () => {
+  it("the actions directory holds pr-loop-gate, repo-standard and setup-npm only", () => {
     expect(readdirSync(ACTIONS).sort()).toEqual([
       "pr-loop-gate",
       "repo-standard",
+      "setup-npm",
     ])
   })
 

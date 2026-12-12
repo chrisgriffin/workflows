@@ -61,6 +61,8 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - uses: ./.github/actions/setup-npm
+
       - run: npm ci
 
       - name: Every file formatted with the fleet's Prettier config

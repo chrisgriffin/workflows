@@ -326,6 +326,8 @@ jobs:
           node-version: ${{ inputs.node_version }}
           cache: npm
 
+      - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+
       - name: Install dependencies
         run: ${{ inputs.install_command }}
         env:

@@ -240,6 +240,9 @@ jobs:
           registry-url: https://npm.pkg.github.com
           scope: "@chrisgriffin"
 
+      - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+        if: steps.in-sync.outputs.skip != 'true' && inputs.extra_build_command != '' && steps.extra-build-gate.outputs.needed != 'false'
+
       # The caller repo's own node_modules is read by exactly one thing:
       # extra_build_command (a caller's artifact build). Every changelog
       # tool below runs from its own /tmp/rp-tools prefix, and `npm version`
