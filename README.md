@@ -314,8 +314,10 @@ jobs:
   pasted into a body. `node .github/actions/repo-standard/sync-docs.mjs
 <checkout> <doc>...` lays the templates a repo owes into its checkout,
   keeping its slot text.
-- `.github/actions/setup-npm` — installs the fleet's npm over the one
-  setup-node brings, the one place its version (`NPM_VERSION`) is written.
+- `.github/actions/setup-npm` — installs the fleet's npm into its own prefix
+  under `$RUNNER_TEMP` and puts it first on `PATH`, ahead of the one
+  setup-node brings, which it never installs over (workflows#157); the one
+  place its version (`NPM_VERSION`) is written.
   Node 22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote;
   every workflow job here that installs the caller's dependencies runs it
   after setup-node and before that install, under the install's own `if:`, and
