@@ -5,7 +5,7 @@ description: >
   22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote (npm 11
   drops optional peer entries npm 10 requires); npm 11's `npm ci` takes
   either. This file is the one place the fleet's npm version is written:
-  chrisgriffin/ops's Routine prep reads `NPM_VERSION` from it here.
+  the operator's Routine prep reads `NPM_VERSION` from it here.
 
 runs:
   using: composite
