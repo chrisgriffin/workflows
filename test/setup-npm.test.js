@@ -3,7 +3,8 @@
  *
  * The fleet's npm (workflows#151): `.github/actions/setup-npm` is the one
  * place its version is written, and every workflow job here that sets up
- * Node runs it after setup-node and before any install. Node 22 bundles
+ * Node runs it after setup-node and before its install, under that install's
+ * own `if:` (so a job that skips its install skips it too). Node 22 bundles
  * npm 10, whose `npm ci` refused a lockfile npm 11 wrote on the Mac
  * (weather-star#42); a job that sets up Node without it brings that back.
  */
