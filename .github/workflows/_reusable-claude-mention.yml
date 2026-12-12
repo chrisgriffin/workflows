@@ -130,7 +130,8 @@ jobs:
       # separately, any opened issue sets `groom` (ops#2639). A cgio-agent
       # comment or review is a reply only on a real mention with no `<!--`
       # marker in it, never on the owner path (the job `if:` says why), and
-      # a mention inside a blockquote doesn't count for it.
+      # a mention inside a blockquote, lazy continuation lines included,
+      # doesn't count for it.
       # The job `if:` above already requires an owner, member or collaborator;
       # the same check here is what a reviewer of this step can verify.
       - name: Detect a real @claude mention, an owner comment or an opened issue
@@ -159,8 +160,18 @@ jobs:
             const machine = (text || '').includes('<!--')
             // On the cgio-agent path a quoted line is not a mention: a session
             // answering by quote-reply would otherwise dispatch the same
-            // question again.
-            const unquoted = (text || '').replace(/^[ \t]*>.*$/gm, '')
+            // question again. A blockquote runs from a `>` line to the next
+            // blank line (Markdown's lazy continuation renders an unmarked
+            // line after a `>` line inside the quote), so drop all of it.
+            let quoted = false
+            const unquoted = (text || '')
+              .split('\n')
+              .filter(line => {
+                if (/^[ \t]*>/.test(line)) quoted = true
+                else if (line.trim() === '') quoted = false
+                return !quoted
+              })
+              .join('\n')
             const reply = agent
               ? allowed && e !== 'issues' && !machine && isRealMention(unquoted)
               : allowed && (isRealMention(text) || owner)

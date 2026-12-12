@@ -227,6 +227,34 @@ describe("the detect step", () => {
     expect(out.reply).toBe("false")
   })
 
+  it("skips a quoted @claude on a lazy continuation line, the whole blockquote to its blank line", async () => {
+    for (const body of [
+      "> Why does this file exist,\n@claude can you check?\n\nIt adds the number unit.",
+      "> Why does this file exist,\r\n@claude can you check?\r\n\r\nIt adds the number unit.",
+      "> > Nested,\n> still quoted\nand @claude lazily here\n\nDone.",
+      "  > Indented quote\nlazy @claude",
+    ]) {
+      const out = await runDetect(
+        "issue_comment",
+        comment("cgio-agent", "COLLABORATOR", body),
+      )
+      expect(out.reply).toBe("false")
+    }
+  })
+
+  it("answers a cgio-agent @claude after the blockquote's blank line", async () => {
+    for (const body of [
+      "> Why does this file exist,\nlazy line\n\n@claude can you check?",
+      "> quoted\r\n\r\n@claude can you check?",
+    ]) {
+      const out = await runDetect(
+        "issue_comment",
+        comment("cgio-agent", "COLLABORATOR", body),
+      )
+      expect(out.reply).toBe("true")
+    }
+  })
+
   it("still counts a quoted @claude on the owner's path", async () => {
     const out = await runDetect(
       "issue_comment",

@@ -139,9 +139,9 @@ comment or review the owner writes. Any issue opened by the owner, a member or
 a collaborator (cgio-agent included) also dispatches `groom-on-open.yml` on
 the operator, with the same secret; it posts no placeholder and gets no reply
 unless it mentions `@claude`. A comment or review cgio-agent writes is
-answered only on a real `@claude` mention outside quoted lines, and never when
-it carries an HTML comment marker (`<!--`), which every operator comment
-does. Anyone else gets nothing. Both dispatches
+answered only on a real `@claude` mention outside a blockquote, and never
+when it carries an HTML comment marker (`<!--`), which every comment the
+responder and the PR loop write does. Anyone else gets nothing. Both dispatches
 retry a GitHub server error (5xx) or a transport error with no HTTP status,
 up to three tries; any other failure, a 4xx included, fails the run and names
 the error.
