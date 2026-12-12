@@ -99,7 +99,7 @@ describe("the detect step", () => {
       "const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(author)",
     )
     expect(detect).toContain(
-      "? allowed && e !== 'issues' && !machine && isRealMention(text)",
+      "? allowed && e !== 'issues' && !machine && isRealMention(unquoted)",
     )
     expect(detect).toContain(": allowed && (isRealMention(text) || owner)")
   })
@@ -213,6 +213,26 @@ describe("the detect step", () => {
       comment("cgio-agent", "COLLABORATOR", "The hook matches `@claude`."),
     )
     expect(out.reply).toBe("false")
+  })
+
+  it("skips a cgio-agent quote-reply: a quoted @claude is not a new mention", async () => {
+    const out = await runDetect(
+      "issue_comment",
+      comment(
+        "cgio-agent",
+        "COLLABORATOR",
+        "> @claude why this file?\n\nIt adds the number unit.",
+      ),
+    )
+    expect(out.reply).toBe("false")
+  })
+
+  it("still counts a quoted @claude on the owner's path", async () => {
+    const out = await runDetect(
+      "issue_comment",
+      comment("chrisgriffin", "MEMBER", "> @claude why this file?"),
+    )
+    expect(out.reply).toBe("true")
   })
 
   it("still never replies to an issue cgio-agent opens, and still grooms it", async () => {
