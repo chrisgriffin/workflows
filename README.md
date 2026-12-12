@@ -311,6 +311,14 @@ jobs:
   pasted into a body. `node .github/actions/repo-standard/sync-docs.mjs
 <checkout> <doc>...` lays the templates a repo owes into its checkout,
   keeping its slot text.
+- `.github/actions/setup-npm` — installs the fleet's npm over the one
+  setup-node brings, the one place its version (`NPM_VERSION`) is written.
+  Node 22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote;
+  every workflow job here that installs the caller's dependencies runs it
+  after setup-node and before that install, under the install's own `if:`, and
+  `marketplace` runs it before its `npx` (workflows#151). A job step that runs
+  no such install (`release-pr`'s tool install and `npm version`, `release`'s
+  `npm publish`) uses the npm setup-node brought.
 - `.github/actions/pr-loop-gate` — checks the gate script out of
   the operator repo at `develop` with `ops-token` and runs it with the PRs in
   `prs` as `GATE_PRS`; used by the Evaluator gate.
