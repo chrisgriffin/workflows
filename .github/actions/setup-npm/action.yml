@@ -1,10 +1,13 @@
 name: Fleet npm
 description: >
-  Installs the fleet's npm over the one actions/setup-node brings, so CI
+  Puts the fleet's npm ahead of the one actions/setup-node brings, so CI
   installs with the npm the Mac writes lockfiles with (workflows#151). Node
   22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote (npm 11
   drops optional peer entries npm 10 requires); npm 11's `npm ci` takes
-  either. This file is the one place the fleet's npm version is written.
+  either. The bundled npm installs it into its own prefix, never over itself:
+  an npm that replaces its own tree mid-run can crash loading a module the
+  new tree dropped (workflows#157). This file is the one place the fleet's
+  npm version is written.
 
 runs:
   using: composite
@@ -14,5 +17,7 @@ runs:
       env:
         NPM_VERSION: "11"
       run: |
-        npm install --global "npm@$NPM_VERSION" --no-audit --no-fund
-        echo "npm $(npm --version)"
+        prefix="$RUNNER_TEMP/fleet-npm"
+        npm install --prefix "$prefix" --global "npm@$NPM_VERSION" --no-audit --no-fund
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+        echo "npm $("$prefix/bin/npm" --version)"

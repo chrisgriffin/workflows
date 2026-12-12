@@ -51,7 +51,19 @@ describe("the setup-npm action", () => {
     expect(Number(step.env.NPM_VERSION.split(".")[0])).toBeGreaterThanOrEqual(
       11,
     )
-    expect(step.run).toContain('npm install --global "npm@$NPM_VERSION"')
+    expect(step.run).toContain('"npm@$NPM_VERSION"')
+  })
+
+  test("never upgrades npm with the npm it replaces (workflows#157)", () => {
+    // The bundled npm installing over its own global tree can crash loading
+    // a module the new tree dropped (MODULE_NOT_FOUND promise-retry).
+    const installs = step.run
+      .split("\n")
+      .filter(line => /\bnpm install\b/.test(line))
+    expect(installs).toHaveLength(1)
+    expect(installs[0]).toMatch(/--prefix "\$prefix"/)
+    expect(step.run).toMatch(/^\s*prefix="\$RUNNER_TEMP\/[\w-]+"$/m)
+    expect(step.run).toMatch(/"\$prefix\/bin" >> "\$GITHUB_PATH"/)
   })
 
   test("is the only place in .github that names an npm version", () => {
