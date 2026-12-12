@@ -1,8 +1,9 @@
 name: (reusable) Claude Mention
 
 # Does two jobs. It replies to two things: a real `@claude` mention by the
-# repo's owner, a member or a collaborator, and any comment or review the repo
-# owner writes (ops#1202, Chris 2026-09-29: a reply in progress must be
+# repo's owner, a member or a collaborator (cgio-agent too, in a comment or a
+# review, unless it carries a machine marker; see the guard below), and any
+# comment or review the repo owner writes (ops#1202, Chris 2026-09-29: a reply in progress must be
 # visible on the thread as a placeholder, never silent). Either way the first
 # thing on the thread is a ⏳ placeholder comment, which mention.yml later
 # replaces with the reply, or with ❌. And it grooms: any issue opened by the
@@ -66,11 +67,22 @@ concurrency:
 
 jobs:
   dispatch:
-    # Ignore bot-authored events and cgio-agent (TARGET_TOKEN's actor, a real
-    # User): mention.yml replies through them, and a reply that re-fired this
-    # would loop (ops#155, ops#220/#232). The one exception is an issue
-    # cgio-agent opens: it is groomed like any other (ops#2639), and the
-    # detect step still never replies to it. Only the repo's OWNER, a MEMBER or a
+    # Ignore bot-authored events. cgio-agent (TARGET_TOKEN's actor, a real
+    # User) is the operator's own identity, so most of what it writes is the
+    # loop's machine output, and a reply that re-fired this would loop
+    # (ops#155, ops#220/#232). It is also the account a Claude session posts
+    # through when it writes for Chris, so it passes in two cases. An issue
+    # it opens is groomed like any other (ops#2639), never replied to. A
+    # comment or review it writes is answered on a real `@claude` mention,
+    # unless it carries an HTML comment marker (`<!--`): every comment the
+    # responder and the PR loop write carries one (`<!-- pending-reply -->`,
+    # `<!-- reply:placeholder … -->`, `<!-- mention:push -->`, `<!-- pr-run
+    # … -->`), and a person's question never does. The guard is the marker,
+    # not the author, so the responder's own lines never wake it. The
+    # responder answers by editing its placeholder, an `edited` event this
+    # hook never listens to. Without the mention a cgio-agent comment stays
+    # skipped: groom notes, build reports and audits are posted through it
+    # dozens at a time, and each would start a paid run. Only the repo's OWNER, a MEMBER or a
     # COLLABORATOR can reach the job at all; the association is read from
     # whichever of the comment, the review or the issue the event carries.
     # An OWNER comment or review needs no `@claude` — unless it is empty (a
@@ -80,7 +92,7 @@ jobs:
     # the groom.
     if: >-
       github.event.sender.type != 'Bot' &&
-      (github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened')) &&
+      (github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened') || (github.event_name != 'issues' && contains(github.event.comment.body || github.event.review.body, '@claude') && !contains(github.event.comment.body || github.event.review.body, '<!--'))) &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association) &&
       (
         (github.event_name == 'issue_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
@@ -115,7 +127,9 @@ jobs:
       # An owner comment counts without a mention, unless it is empty (a bare
       # approval) or a slash command: `/autofix` belongs to the PR loop gate.
       # An issue is a reply only on a real mention, never from cgio-agent;
-      # separately, any opened issue sets `groom` (ops#2639).
+      # separately, any opened issue sets `groom` (ops#2639). A cgio-agent
+      # comment or review is a reply only on a real mention with no `<!--`
+      # marker in it, never on the owner path (the job `if:` says why).
       # The job `if:` above already requires an owner, member or collaborator;
       # the same check here is what a reviewer of this step can verify.
       - name: Detect a real @claude mention, an owner comment or an opened issue
@@ -140,14 +154,19 @@ jobs:
             const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(author)
             const body = (text || '').trim()
             const owner = author === 'OWNER' && e !== 'issues' && body !== '' && !body.startsWith('/')
-            const bot = context.payload.sender.login === 'cgio-agent'
-            const reply = allowed && !bot && (isRealMention(text) || owner)
+            const agent = context.payload.sender.login === 'cgio-agent'
+            const machine = (text || '').includes('<!--')
+            const reply = agent
+              ? allowed && e !== 'issues' && !machine && isRealMention(text)
+              : allowed && (isRealMention(text) || owner)
             core.setOutput('reply', reply ? 'true' : 'false')
             // Every opened issue is groomed (ops#2639), cgio-agent's included.
             const groom = allowed && e === 'issues' && context.payload.action === 'opened'
             core.setOutput('groom', groom ? 'true' : 'false')
             if (!allowed) {
               core.info(`Author association is ${author || 'none'}, not OWNER, MEMBER or COLLABORATOR — skipping.`)
+            } else if (!reply && agent && machine && e !== 'issues') {
+              core.info('A cgio-agent comment carrying a machine marker (<!--), so the operator wrote it — skipping.')
             } else if (!reply && groom) {
               core.info('An opened issue with no reply owed — grooming it only, no placeholder.')
             } else if (!reply) {

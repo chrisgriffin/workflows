@@ -51,6 +51,16 @@ describe("the dispatch job's guard", () => {
     expect(guard).toContain("github.event.sender.login != 'cgio-agent'")
   })
 
+  // A Claude session writing for Chris posts as cgio-agent. Its comment is
+  // let through on `@claude` with no machine marker; the operator's own
+  // comments all carry one, which is what keeps the responder from waking
+  // itself.
+  it("lets a cgio-agent comment or review through on @claude with no machine marker", () => {
+    expect(guard).toContain(
+      "(github.event_name != 'issues' && contains(github.event.comment.body || github.event.review.body, '@claude') && !contains(github.event.comment.body || github.event.review.body, '<!--'))",
+    )
+  })
+
   // The caller may be public: a stranger's `@claude` must not post a
   // placeholder or start a run on the operator.
   it("admits only the repo's owner, a member or a collaborator, whichever payload carries the association", () => {
@@ -89,8 +99,9 @@ describe("the detect step", () => {
       "const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(author)",
     )
     expect(detect).toContain(
-      "const reply = allowed && !bot && (isRealMention(text) || owner)",
+      "? allowed && e !== 'issues' && !machine && isRealMention(text)",
     )
+    expect(detect).toContain(": allowed && (isRealMention(text) || owner)")
   })
 
   it("grooms every opened issue, cgio-agent's included, and never replies to an issue unless mentioned", () => {
@@ -99,7 +110,7 @@ describe("the detect step", () => {
     )
     expect(detect).toContain("e !== 'issues'")
     expect(guard).toContain(
-      "(github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened'))",
+      "(github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened') || ",
     )
   })
 
@@ -131,6 +142,98 @@ describe("the detect step", () => {
   it("strips code before matching, so a quoted token is not a mention", () => {
     expect(detect).toContain(".replace(/`[^`]*`/g, '')")
     expect(detect).toContain("/(?<![\\w-])@claude(?![\\w-])/i")
+  })
+
+  // Runs the step's script on a payload and returns its outputs.
+  const runDetect = async (eventName, payload) => {
+    const script = doc.jobs.dispatch.steps.find(s => s.id === "detect").with
+      .script
+    const out = {}
+    const core = { setOutput: (k, v) => (out[k] = v), info: () => {} }
+    const context = { eventName, payload }
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+    await new AsyncFunction("context", "core", script)(context, core)
+    return out
+  }
+  const comment = (login, association, body) => ({
+    sender: { login },
+    comment: { author_association: association, body },
+    issue: { number: 1 },
+  })
+
+  it("answers a cgio-agent comment that mentions @claude", async () => {
+    const out = await runDetect(
+      "issue_comment",
+      comment(
+        "cgio-agent",
+        "COLLABORATOR",
+        "@claude two questions before I merge",
+      ),
+    )
+    expect(out.reply).toBe("true")
+  })
+
+  it("answers a cgio-agent review that mentions @claude", async () => {
+    const out = await runDetect("pull_request_review", {
+      sender: { login: "cgio-agent" },
+      review: {
+        author_association: "COLLABORATOR",
+        body: "@claude why this file?",
+      },
+      pull_request: { number: 1 },
+    })
+    expect(out.reply).toBe("true")
+  })
+
+  it("skips a cgio-agent comment with no mention: groom notes and build reports go out through it", async () => {
+    const out = await runDetect(
+      "issue_comment",
+      comment("cgio-agent", "COLLABORATOR", "Groomed and marked `ready`."),
+    )
+    expect(out.reply).toBe("false")
+  })
+
+  it("skips a cgio-agent comment that carries a machine marker, even with @claude in it", async () => {
+    for (const body of [
+      "<!-- pending-reply -->\n⏳ Replying to @claude",
+      "Answer to @claude <!-- reply:placeholder issue_comment 1 -->",
+      "Pushed, ask @claude for more\n\n<!-- mention:push -->",
+    ]) {
+      const out = await runDetect(
+        "issue_comment",
+        comment("cgio-agent", "COLLABORATOR", body),
+      )
+      expect(out.reply).toBe("false")
+    }
+  })
+
+  it("skips a cgio-agent comment that only quotes the token in code", async () => {
+    const out = await runDetect(
+      "issue_comment",
+      comment("cgio-agent", "COLLABORATOR", "The hook matches `@claude`."),
+    )
+    expect(out.reply).toBe("false")
+  })
+
+  it("still never replies to an issue cgio-agent opens, and still grooms it", async () => {
+    const out = await runDetect("issues", {
+      action: "opened",
+      sender: { login: "cgio-agent" },
+      issue: {
+        author_association: "COLLABORATOR",
+        title: "t",
+        body: "@claude",
+      },
+    })
+    expect(out).toEqual({ reply: "false", groom: "true" })
+  })
+
+  it("keeps the owner's no-mention path as it was", async () => {
+    const out = await runDetect(
+      "issue_comment",
+      comment("chrisgriffin", "OWNER", "Two questions before I merge"),
+    )
+    expect(out.reply).toBe("true")
   })
 })
 
