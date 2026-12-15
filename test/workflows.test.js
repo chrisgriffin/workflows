@@ -34,6 +34,7 @@ const action = name =>
 const BODIES = [
   "_reusable-claude-mention.yml",
   "_reusable-create-github-release.yml",
+  "_reusable-deploy-preview.yml",
   "_reusable-evaluator-gate.yml",
   "_reusable-node-ci.yml",
   "_reusable-release-pr.yml",
