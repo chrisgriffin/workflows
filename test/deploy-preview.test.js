@@ -107,3 +107,33 @@ describe("the link", () => {
     expect(gh).toContain("too long for a preview URL")
   })
 })
+
+describe("the release PR without RELEASE_PR_TOKEN", () => {
+  it("skips with a notice instead of failing the job", () => {
+    const dir = mkdtempSync(join(tmpdir(), "preview-"))
+    dirs.push(dir)
+    const out = join(dir, "out")
+    writeFileSync(out, "")
+    writeFileSync(join(dir, "gh"), "#!/bin/sh\nexit 1\n")
+    chmodSync(join(dir, "gh"), 0o755)
+    const log = execFileSync("bash", ["-e", "-c", step("point").run], {
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GH_TOKEN: "",
+        BRANCH: "release-preview",
+        REPO: "o/r",
+        PR_NUMBER: "1",
+        SHA: "abc",
+        GITHUB_OUTPUT: out,
+      },
+    }).toString()
+    expect(log).toContain("::notice::No RELEASE_PR_TOKEN passed")
+    expect(readFileSync(out, "utf8")).toBe("skip=true\n")
+  })
+
+  it("gates every later step on the point step's skip", () => {
+    for (const name of ["Ask Netlify to build the branch", "link"]) {
+      expect(step(name).if).toBe("steps.point.outputs.skip != 'true'")
+    }
+  })
+})

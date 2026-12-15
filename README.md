@@ -290,7 +290,12 @@ Netlify's own PR builds stay off on every site.
 
 - Inputs: `site`, the Netlify site's name.
 - Secrets: `NETLIFY_PREVIEW_HOOK` (set on each repo by ops's `netlify:sync`),
-  `RELEASE_PR_TOKEN` optional.
+  and `RELEASE_PR_TOKEN`, optional: without it the release PR gets no preview,
+  only a notice.
+- The site must serve the commit Netlify built (its build's `COMMIT_REF`) as
+  an `X-Commit-Ref` response header, as chrisgriffin.io's `next.config.ts`
+  does, or every wait times out red; and Netlify's own Deploy Previews must be
+  off.
 - The stub runs on `pull_request` (opened, synchronize, reopened,
   ready_for_review) and grants `statuses: write` and `pull-requests: write`.
 

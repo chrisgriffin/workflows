@@ -1,6 +1,6 @@
 # Plan: Shared deploy-preview body for every Netlify site
 
-chrisgriffin.io's `deploy-preview.yml` moves here whole: its `on:` becomes `workflow_call` with `site` and the two secrets, and the link's host reads `$SITE` for `chrisgriffin-io`. Every site serves its built commit as `X-Commit-Ref`, which the wait step reads.
+chrisgriffin.io's `deploy-preview.yml` moves here whole: its `on:` becomes `workflow_call` with `site` and the two secrets, and the link's host reads `$SITE` for `chrisgriffin-io`. The wait step reads the built commit from an `X-Commit-Ref` header, which a caller's site must serve; the README's caller section says so. Without `RELEASE_PR_TOKEN` the release PR's job skips with a notice.
 
 ## Surfaces touched
 

@@ -20,8 +20,9 @@ name: (reusable) Deploy Preview
 # a Netlify build fails. It is not a required check: a preview never blocks a
 # merge.
 #
-# Once the preview serves the PR's head (every site sends its built commit as
-# X-Commit-Ref; Netlify reports no build event to a hook caller), the job
+# Once the preview serves the PR's head (the caller's site must send its built
+# commit as an X-Commit-Ref header, since Netlify reports no build event to a
+# hook caller; a site that does not times the wait out), the job
 # writes a `## Preview` section with the link and that sha at the end of the
 # PR description, between two hidden markers, and replaces just that section
 # on every later push. The Evaluator gate does listen on
@@ -82,6 +83,8 @@ jobs:
       # since moved past; forcing the ref back to it would build and link a
       # stale commit. So it reads the PR's live head first and, when that is no
       # longer SHA, leaves the ref alone and the job requests and links nothing.
+      # The token is optional: a caller without it gets no release-PR preview,
+      # a notice rather than a red job.
       - name: Point release-preview at the release PR's head
         id: point
         if: github.head_ref == 'release/next'
@@ -91,17 +94,22 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::No RELEASE_PR_TOKEN passed: the release PR gets no preview."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           LIVE=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
           if [ "$LIVE" != "$SHA" ]; then
             echo "::notice::PR $PR_NUMBER's head is now $LIVE, not $SHA: left $BRANCH alone."
-            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           gh api -X PATCH "repos/$REPO/git/refs/heads/$BRANCH" -f sha="$SHA" -F force=true > /dev/null ||
             gh api "repos/$REPO/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$SHA" > /dev/null
 
       - name: Ask Netlify to build the branch
-        if: steps.point.outputs.stale != 'true'
+        if: steps.point.outputs.skip != 'true'
         env:
           NETLIFY_PREVIEW_HOOK: ${{ secrets.NETLIFY_PREVIEW_HOOK }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -113,7 +121,7 @@ jobs:
 
       - name: Link the preview on the PR
         id: link
-        if: steps.point.outputs.stale != 'true'
+        if: steps.point.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
