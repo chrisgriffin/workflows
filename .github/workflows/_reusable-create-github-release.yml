@@ -91,6 +91,15 @@ on:
         required: false
         type: string
         default: ""
+      npm_provenance:
+        description: >-
+          Publish with `--provenance --access public`, which signs the
+          package with the run's ID token: the caller grants `id-token:
+          write`. For the public npm registry. Off (the default) publishes
+          without it.
+        required: false
+        type: boolean
+        default: false
       floating_major_tag:
         description: >-
           Also move the floating major tag (`v1` for a `v1.4.2` release) to
@@ -308,7 +317,9 @@ jobs:
         if: >-
           steps.version.outputs.skip != 'true' &&
           inputs.npm_registry_url != ''
-        run: npm publish
+        uses: chrisgriffin/workflows/.github/actions/npm-publish@develop
+        with:
+          provenance: ${{ inputs.npm_provenance }}
         env:
           # The caller's NPM_TOKEN when it passed one (the public npm
           # registry does not accept GITHUB_TOKEN), else GITHUB_TOKEN, which
@@ -374,6 +385,40 @@ jobs:
   # once. Each further identity a caller's glob matches adds 2 x 20 x 15s to the
   # worst case, so a caller publishing more than one extension needs the timeout
   # raised first.
+  # Run by hand: the caller's release stub also takes `workflow_dispatch`,
+  # and run from main it publishes main's version again, skipped if the
+  # registry already has it. The retry for a publish that failed after its
+  # Release was cut, without cutting another.
+  republish:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.npm_registry_url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: ${{ inputs.build_command != '' && 'npm' || '' }}
+          registry-url: ${{ inputs.npm_registry_url }}
+          scope: ${{ inputs.npm_scope }}
+      - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+        if: inputs.build_command != ''
+      - name: Build release artifacts
+        if: inputs.build_command != ''
+        run: ${{ inputs.build_command }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+      - uses: chrisgriffin/workflows/.github/actions/npm-publish@develop
+        with:
+          provenance: ${{ inputs.npm_provenance }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+
   marketplace:
     needs: release
     if: inputs.marketplace_packages != ''

@@ -53,7 +53,14 @@ function sh(step, cwd, env) {
 describe("the inputs that replaced the per-repo tables", () => {
   const inputs = doc.on.workflow_call.inputs
 
-  test.each(["claude_md_budget", "docs_owed", "rules_scan", "docs_only_paths"])(
+  test.each([
+    "claude_md_budget",
+    "docs_owed",
+    "rules_scan",
+    "docs_only_paths",
+    "bespoke_workflows",
+    "only_paths",
+  ])(
     "%s is an optional string input whose empty default skips its check",
     name => {
       expect(inputs[name]).toMatchObject({
@@ -108,7 +115,7 @@ describe("the Knip step (workflows#73)", () => {
 
   it("runs only when the caller opted in and the change is not docs-only", () => {
     expect(knip.if).toBe(
-      "inputs.knip && steps.scope.outputs.docs_only != 'true'",
+      "inputs.knip && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'",
     )
   })
 
@@ -224,17 +231,61 @@ describe("the scope step (ops#976)", () => {
     return cwd
   }
   const SITE = "docs/** README.md .claude/** .github/CODEOWNERS"
-  function decide(cwd, { event = "pull_request", paths = SITE } = {}) {
+  function outputs(cwd, env) {
     const out = join(cwd, ".gh-output")
     writeFileSync(out, "")
-    const r = sh(scope, cwd, {
-      EVENT: event,
-      DOCS_ONLY_PATHS: paths,
-      GITHUB_OUTPUT: out,
-    })
+    const r = sh(scope, cwd, { ...env, GITHUB_OUTPUT: out })
     expect(r.code).toBe(0)
-    return readFileSync(out, "utf8").trim()
+    return readFileSync(out, "utf8").trim().split("\n")
   }
+  function decide(cwd, { event = "pull_request", paths = SITE } = {}) {
+    return outputs(cwd, { EVENT: event, DOCS_ONLY_PATHS: paths }).find(l =>
+      l.startsWith("docs_only="),
+    )
+  }
+  const unrelated = (cwd, { event = "pull_request", only } = {}) =>
+    outputs(cwd, { EVENT: event, ONLY_PATHS: only }).find(l =>
+      l.startsWith("unrelated="),
+    )
+
+  // A PR that changes none of the caller's only_paths skips the gate, and
+  // the job still reports its check (cgio's required `storybook` check).
+  describe("only_paths", () => {
+    const ONLY = "components/** .storybook/** package.json"
+    test("a PR touching none of them is unrelated", () => {
+      expect(
+        unrelated(repo(["docs/new.md", "src/app.js"]), { only: ONLY }),
+      ).toBe("unrelated=true")
+    })
+    test("one touched path runs the gate", () => {
+      expect(
+        unrelated(repo(["src/app.js", "components/deep/a.tsx"]), {
+          only: ONLY,
+        }),
+      ).toBe("unrelated=false")
+    })
+    test("unset, or on a push, everything runs", () => {
+      expect(unrelated(repo(["src/app.js"]), { only: "" })).toBe(
+        "unrelated=false",
+      )
+      expect(
+        unrelated(repo(["src/app.js"]), { only: ONLY, event: "push" }),
+      ).toBe("unrelated=false")
+    })
+    test("a diff that cannot run proves nothing: the gate runs", () => {
+      expect(unrelated(repo([], { merge: false }), { only: ONLY })).toBe(
+        "unrelated=false",
+      )
+    })
+    test("every step after the scope is skipped when unrelated", () => {
+      const after = steps.slice(steps.indexOf(scope) + 1)
+      expect(after.length).toBeGreaterThan(3)
+      for (const s of after)
+        expect(String(s.if)).toContain(
+          "steps.scope.outputs.unrelated != 'true'",
+        )
+    })
+  })
 
   test("every changed file matches → docs_only=true", () => {
     expect(
@@ -297,9 +348,11 @@ describe("the scope step (ops#976)", () => {
       expect(scope.run).not.toContain("${{")
     })
 
-    test("the repo's gate is skipped only on docs_only=true", () => {
+    test("the repo's gate is skipped only on docs_only=true or an unrelated change", () => {
       const gate = steps.find(s => s.run === "${{ inputs.run }}")
-      expect(gate.if).toBe("steps.scope.outputs.docs_only != 'true'")
+      expect(gate.if).toBe(
+        "steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'",
+      )
     })
   })
 })
@@ -319,6 +372,8 @@ describe("the repo-standard step", () => {
       "claude-md-budget": "${{ inputs.claude_md_budget }}",
       "docs-owed": "${{ inputs.docs_owed }}",
       "rules-scan": "${{ inputs.rules_scan }}",
+      "bespoke-workflows": "${{ inputs.bespoke_workflows }}",
+      "enforce-stubs": "${{ inputs.enforce_stubs }}",
     })
   })
 

@@ -34,8 +34,10 @@ const action = name =>
 const BODIES = [
   "_reusable-claude-mention.yml",
   "_reusable-create-github-release.yml",
+  "_reusable-deploy-pages.yml",
   "_reusable-deploy-preview.yml",
   "_reusable-evaluator-gate.yml",
+  "_reusable-metrics-snapshot.yml",
   "_reusable-node-ci.yml",
   "_reusable-release-pr.yml",
   "_reusable-sync-main-to-develop.yml",
@@ -56,14 +58,23 @@ describe("every _reusable-*.yml is a workflow_call body", () => {
   // The caller passes what the body needs by name (ops#1685): a body that
   // declares nothing leaves `secrets: inherit` as the only way to call it,
   // which hands every secret of a public repo to a workflow in another one.
-  test.each(BODIES)("%s declares its secrets by name", name => {
-    const secrets = load(name).on.workflow_call.secrets
-    expect(Object.keys(secrets || {}).length).toBeGreaterThan(0)
-    for (const [key, spec] of Object.entries(secrets)) {
-      expect(key).toMatch(/^[A-Z_]+$/)
-      expect(typeof spec.description).toBe("string")
-    }
+  // A body that reads no secret but the run's own GITHUB_TOKEN declares none.
+  const NO_SECRETS = ["_reusable-deploy-pages.yml"]
+  test.each(NO_SECRETS)("%s reads no secret at all", name => {
+    expect(load(name).on.workflow_call.secrets).toBeUndefined()
+    expect(read(name)).not.toMatch(/secrets\./)
   })
+  test.each(BODIES.filter(b => !NO_SECRETS.includes(b)))(
+    "%s declares its secrets by name",
+    name => {
+      const secrets = load(name).on.workflow_call.secrets
+      expect(Object.keys(secrets || {}).length).toBeGreaterThan(0)
+      for (const [key, spec] of Object.entries(secrets)) {
+        expect(key).toMatch(/^[A-Z][A-Z0-9_]*$/)
+        expect(typeof spec.description).toBe("string")
+      }
+    },
+  )
 
   // A public caller cannot `uses:` a private repo's workflow or action
   // (ops#440): the gate script is cloned with a token instead.
@@ -688,8 +699,9 @@ describe("no sweep dispatch", () => {
     "README.md",
   ].sort()
 
-  it("the actions directory holds pr-loop-gate, repo-standard and setup-npm only", () => {
+  it("the actions directory holds npm-publish, pr-loop-gate, repo-standard and setup-npm only", () => {
     expect(readdirSync(ACTIONS).sort()).toEqual([
+      "npm-publish",
       "pr-loop-gate",
       "repo-standard",
       "setup-npm",

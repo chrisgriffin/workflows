@@ -12,8 +12,9 @@
 # up after them.
 name: Repo standard
 description: >-
-  Budget CLAUDE.md, hold docs/ to the fleet's templates, and scan the paths a
-  caller names for a rule restated outside its home.
+  Budget CLAUDE.md, hold docs/ to the fleet's templates, scan the paths a
+  caller names for a rule restated outside its home, and hold every workflow
+  file to a thin stub on this repo's bodies.
 
 inputs:
   claude-md-budget:
@@ -35,6 +36,22 @@ inputs:
       then held to the rules only when claude-md-budget is set.
     required: false
     default: ""
+  bespoke-workflows:
+    description: >-
+      Space-separated `.github/workflows/` file names whose work is unique to
+      the repo, so they may run their own steps; every other file must be a
+      `uses:` stub on a chrisgriffin/workflows body. `*` excuses every file,
+      for the operator itself. ops's fleet/registry.json holds each name with
+      its reason. Empty (the default) excuses none.
+    required: false
+    default: ""
+  enforce-stubs:
+    description: >-
+      `true` fails the stub check on a finding; anything else (the default)
+      reports each one as a warning and passes, so callers move their
+      workflows onto bodies before it can turn their gate red.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -57,3 +74,9 @@ runs:
       env:
         PATHS: ${{ inputs.rules-scan }}
       run: node "$GITHUB_ACTION_PATH/check-rules.mjs"
+    - name: Check workflows are stubs
+      shell: bash
+      env:
+        BESPOKE: ${{ inputs.bespoke-workflows }}
+        ENFORCE: ${{ inputs.enforce-stubs }}
+      run: node "$GITHUB_ACTION_PATH/check-workflows.mjs"

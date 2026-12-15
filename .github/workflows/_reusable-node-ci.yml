@@ -146,6 +146,37 @@ on:
         required: false
         type: string
         default: ""
+      bespoke_workflows:
+        description: >-
+          Space-separated `.github/workflows/` file names whose work is
+          unique to this repo. The `Check workflows are stubs` step fails any
+          other file with a job that is not a `uses:` call on one of this
+          repo's `_reusable-*.yml` bodies: the fleet's features are bodies
+          here, switched on by a stub and configured by inputs. ops's
+          fleet/registry.json holds each name with its reason. `*` is the
+          operator's own. Empty (the default) excuses none.
+        required: false
+        type: string
+        default: ""
+      enforce_stubs:
+        description: >-
+          `true` fails the gate on a `Check workflows are stubs` finding.
+          `false` (the default) reports each as a warning and passes: every
+          caller is on @develop, so the check lands warning-only and a repo
+          turns it on in the PR that moves its own workflows onto bodies.
+        required: false
+        type: boolean
+        default: false
+      only_paths:
+        description: >-
+          Space-separated git pathspec globs (`components/** .storybook/**`).
+          Set, a pull request that changes none of them skips the gate's
+          steps, and the job still reports its check, so a required check
+          never waits on a run that never started. A push always runs. Empty
+          (the default) runs on every change.
+        required: false
+        type: string
+        default: ""
       docs_only_paths:
         description: >-
           Space-separated git pathspec globs (`docs/** README.md`) that a PR
@@ -292,6 +323,8 @@ jobs:
           claude-md-budget: ${{ inputs.claude_md_budget }}
           docs-owed: ${{ inputs.docs_owed }}
           rules-scan: ${{ inputs.rules_scan }}
+          bespoke-workflows: ${{ inputs.bespoke_workflows }}
+          enforce-stubs: ${{ inputs.enforce_stubs }}
 
       # Docs-only = a PR whose every changed path matches one of the caller's
       # `docs_only_paths` globs. Git does the matching (`docs/**` nested,
@@ -302,14 +335,30 @@ jobs:
       # A caller lists only paths nothing in its tests, build or `run` reads;
       # a repo whose tests read docs/ or README, or whose gate already takes
       # seconds, passes nothing.
+      #
+      # Unrelated = a PR that changes none of the caller's `only_paths` globs;
+      # it skips every step below, and the job still reports. A failed diff
+      # leaves unrelated=false and the gate runs.
       - name: Scope the change
         id: scope
         env:
           EVENT: ${{ github.event_name }}
           DOCS_ONLY_PATHS: ${{ inputs.docs_only_paths }}
+          ONLY_PATHS: ${{ inputs.only_paths }}
         run: |
           docs_only=false
+          unrelated=false
           set -f
+          if [ "$EVENT" = pull_request ] && [ -n "$ONLY_PATHS" ]; then
+            include=()
+            for p in $ONLY_PATHS; do include+=(":(glob)$p"); done
+            if all=$(git diff --name-only HEAD^1 HEAD) && [ -n "$all" ] &&
+               hit=$(git diff --name-only HEAD^1 HEAD -- "${include[@]}") &&
+               [ -z "$hit" ]; then
+              unrelated=true
+            fi
+          fi
+          echo "unrelated=$unrelated" | tee -a "$GITHUB_OUTPUT"
           if [ "$EVENT" = pull_request ] && [ -n "$DOCS_ONLY_PATHS" ]; then
             exclude=()
             for p in $DOCS_ONLY_PATHS; do exclude+=(":(exclude,glob)$p"); done
@@ -322,13 +371,16 @@ jobs:
           echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.scope.outputs.unrelated != 'true'
         with:
           node-version: ${{ inputs.node_version }}
           cache: npm
 
       - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+        if: steps.scope.outputs.unrelated != 'true'
 
       - name: Install dependencies
+        if: steps.scope.outputs.unrelated != 'true'
         run: ${{ inputs.install_command }}
         env:
           # Targets that depend on a private GitHub Packages module need
@@ -338,16 +390,16 @@ jobs:
       # The repo's own prettier and .prettierignore; a repo without prettier
       # has nothing to check here.
       - name: Prettier-check the docs
-        if: steps.scope.outputs.docs_only == 'true'
+        if: steps.scope.outputs.docs_only == 'true' && steps.scope.outputs.unrelated != 'true'
         run: |
           [ -x node_modules/.bin/prettier ] || { echo "No prettier installed; nothing to check."; exit 0; }
           git diff --name-only --diff-filter=d -z HEAD^1 HEAD |
             xargs -0 -r npx --no-install prettier --check --ignore-unknown --no-error-on-unmatched-pattern
 
       - name: Run the repo's gate
-        if: steps.scope.outputs.docs_only != 'true'
+        if: steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'
         run: ${{ inputs.run }}
 
       - name: Knip
-        if: inputs.knip && steps.scope.outputs.docs_only != 'true'
+        if: inputs.knip && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'
         run: npx --yes knip@6.46.1
