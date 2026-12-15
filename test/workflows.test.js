@@ -35,6 +35,7 @@ const BODIES = [
   "_reusable-claude-mention.yml",
   "_reusable-create-github-release.yml",
   "_reusable-deploy-pages.yml",
+  "_reusable-deploy-preview.yml",
   "_reusable-evaluator-gate.yml",
   "_reusable-metrics-snapshot.yml",
   "_reusable-node-ci.yml",

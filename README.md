@@ -340,6 +340,43 @@ operator reads through the repo's `metrics_snapshot` registry row.
 - The stub grants `contents: write`, and `packages: read` when its install
   pulls a private package.
 
+## `_reusable-deploy-preview.yml` — the Netlify deploy preview
+
+Every fleet site's PR preview, one body (workflows#159): asks the site's build
+hook to build the PR's branch (the release PR's as `release-preview`), links
+`<branch>--<site>.netlify.app` as the `Deploy preview` status, waits until it
+serves the PR's head (`X-Commit-Ref`), and writes it into the description.
+Netlify's own PR builds stay off on every site.
+
+- Inputs: `site`, the Netlify site's name.
+- Secrets: `NETLIFY_PREVIEW_HOOK` (set on each repo by ops's `netlify:sync`),
+  and `RELEASE_PR_TOKEN`, optional: without it the release PR gets no preview,
+  only a notice.
+- The site must serve the commit Netlify built (its build's `COMMIT_REF`) as
+  an `X-Commit-Ref` response header, as chrisgriffin.io's `next.config.ts`
+  does, or every wait times out red; and Netlify's own Deploy Previews must be
+  off.
+- The stub runs on `pull_request` (opened, synchronize, reopened,
+  ready_for_review) and grants `statuses: write` and `pull-requests: write`.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  preview:
+    permissions:
+      statuses: write
+      pull-requests: write
+    uses: chrisgriffin/workflows/.github/workflows/_reusable-deploy-preview.yml@develop
+    with:
+      site: <site>
+    secrets:
+      NETLIFY_PREVIEW_HOOK: ${{ secrets.NETLIFY_PREVIEW_HOOK }}
+      RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+```
+
 ## `_reusable-sync-main-to-develop.yml` — the merge-back
 
 After every push to `main`, merges `main` into `develop`; a conflict, or a
