@@ -1,0 +1,217 @@
+name: (reusable) Deploy Preview
+
+# One deploy preview body for every fleet site on Netlify (workflows#159),
+# called from each repo's thin deploy-preview.yml stub with its Netlify site
+# as `site`. Gives each non-draft PR a live preview, and the release PR
+# (`release/next`) one even as a draft. Netlify's own PR builds stay off on
+# every site: the Personal plan blocks git-triggered builds of cgio-agent
+# commits on a private repo ("Unrecognized Git contributor"), and one path
+# for every repo beats two. Its Deploy Request Policy exempts build hooks, so
+# this asks the site's hook (NETLIFY_PREVIEW_HOOK, which ops's netlify:sync
+# creates and sets on each repo) to build the PR's branch; the release PR's is
+# `release-preview` instead, which the job first moves to the PR's head with
+# RELEASE_PR_TOKEN, since Netlify blocks release/next itself
+# (chrisgriffin.io#1814). Netlify does the building as a branch deploy, which
+# it does not meter in credits; this job only calls the hook, then waits for
+# the build, so a push bills about three Actions minutes rather than a full
+# build.
+#
+# The status is set as soon as the build is requested, so it stays green when
+# a Netlify build fails. It is not a required check: a preview never blocks a
+# merge.
+#
+# Once the preview serves the PR's head (the caller's site must send its built
+# commit as an X-Commit-Ref header, since Netlify reports no build event to a
+# hook caller; a site that does not times the wait out), the job
+# writes a `## Preview` section with the link and that sha at the end of the
+# PR description, between two hidden markers, and replaces just that section
+# on every later push. The Evaluator gate does listen on
+# `pull_request: edited`, but a GITHUB_TOKEN edit starts no workflow, so
+# neither it nor the @claude responder wakes on this one.
+#
+# The caller passes its secrets by name, never `secrets: inherit`.
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        description: The Netlify site's name, as in <site>.netlify.app.
+        type: string
+        required: true
+    secrets:
+      NETLIFY_PREVIEW_HOOK:
+        description: The site's build hook URL, set by ops's netlify:sync.
+        required: true
+      RELEASE_PR_TOKEN:
+        description: The release PAT, to move release-preview to the release PR's head.
+        required: false
+
+permissions: {}
+
+# A newer push cancels the run still waiting on the commit it replaced.
+concurrency:
+  group: deploy-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    # A draft has no preview, like the build checks, except the release PR:
+    # it stays a draft until Chris marks it ready, and he reviews it from the
+    # preview (chrisgriffin.io#1811). Forks and Dependabot cannot read the secret.
+    if: >-
+      (github.event.pull_request.draft == false ||
+      github.head_ref == 'release/next') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # A build takes about 2 minutes and can queue behind another; a failed
+    # one times the wait out.
+    timeout-minutes: 8
+    permissions:
+      statuses: write
+      pull-requests: write
+    env:
+      # Netlify blocks every build of release/next itself as "Unrecognized Git
+      # contributor", while the same commit builds under a name the release
+      # workflow never pushed (chrisgriffin.io#1814). So the release PR builds
+      # and links release-preview, pointed at its head below.
+      BRANCH: ${{ github.head_ref == 'release/next' && 'release-preview' || github.head_ref }}
+    steps:
+      # RELEASE_PR_TOKEN (cgio-agent) moves the ref, as in the test that
+      # proved it builds; the job's own token gets no contents scope.
+      # A re-run replays the original event, so SHA can be a head the PR has
+      # since moved past; forcing the ref back to it would build and link a
+      # stale commit. So it reads the PR's live head first and, when that is no
+      # longer SHA, leaves the ref alone and the job requests and links nothing.
+      # The token is optional: a caller without it gets no release-PR preview,
+      # a notice rather than a red job.
+      - name: Point release-preview at the release PR's head
+        id: point
+        if: github.head_ref == 'release/next'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::No RELEASE_PR_TOKEN passed: the release PR gets no preview."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          LIVE=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.sha)
+          if [ "$LIVE" != "$SHA" ]; then
+            echo "::notice::PR $PR_NUMBER's head is now $LIVE, not $SHA: left $BRANCH alone."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api -X PATCH "repos/$REPO/git/refs/heads/$BRANCH" -f sha="$SHA" -F force=true > /dev/null ||
+            gh api "repos/$REPO/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$SHA" > /dev/null
+
+      - name: Ask Netlify to build the branch
+        if: steps.point.outputs.skip != 'true'
+        env:
+          NETLIFY_PREVIEW_HOOK: ${{ secrets.NETLIFY_PREVIEW_HOOK }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: >-
+          curl -fsS -X POST -d '{}'
+          --url-query "trigger_branch=$BRANCH"
+          --url-query "trigger_title=Preview of PR $PR_NUMBER"
+          "$NETLIFY_PREVIEW_HOOK"
+
+      - name: Link the preview on the PR
+        id: link
+        if: steps.point.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          SITE: ${{ inputs.site }}
+        run: |
+          # Netlify's branch subdomain: anything outside a-z0-9- becomes a hyphen.
+          SLUG=$(printf %s "$BRANCH" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-')
+          HOST="$SLUG--$SITE"
+          # A DNS label stops at 63 characters, so a branch whose label with
+          # the site's name runs past that has no address this can link. Say
+          # so rather than post a dead link as green.
+          if [ "${#HOST}" -gt 63 ]; then
+            gh api "repos/$REPO/statuses/$SHA" \
+              -f state=error \
+              -f context="Deploy preview" \
+              -f description="No link: the branch name is too long for a preview URL."
+            exit 0
+          fi
+          URL="https://$HOST.netlify.app"
+          gh api "repos/$REPO/statuses/$SHA" \
+            -f state=success \
+            -f context="Deploy preview" \
+            -f target_url="$URL" \
+            -f description="Requested. Netlify takes about 2 minutes to build it."
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Netlify to build the head
+        if: steps.link.outputs.url
+        env:
+          URL: ${{ steps.link.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          until curl -fsSI "$URL/" | grep -qi "^x-commit-ref: $SHA"; do
+            sleep 10
+          done
+
+      - name: Write the preview into the PR description
+        if: steps.link.outputs.url
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          URL: ${{ steps.link.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        # Replaces the section, from a start marker's line to the first end
+        # marker's line after it, or appends one when the body has no such pair;
+        # everything else stays as written. A marker counts only on a line of
+        # its own and outside a fenced code block, so a description that quotes
+        # or shows one is never cut into, and the pair is the last start that
+        # has an end after it, so a stray marker above or below never pairs.
+        # An appended section follows a `---` rule: the PR loop strips an
+        # owner-action section down to the next heading or rule, and the rule
+        # stops it before the start marker, which a strip would otherwise take
+        # and leave the next push to append a second section.
+        # The body is read into a variable, so a failed read (an error, a
+        # rate limit) fails the step instead of PATCHing an empty description.
+        # ponytail: GitHub has no conditional body update, so an edit landing
+        # between the read and the PATCH (one round trip; Autofix, the gate)
+        # is lost. If that ever bites: re-read after the PATCH and retry once.
+        run: |
+          set -o pipefail
+          START="<!-- deploy-preview:start -->"
+          END="<!-- deploy-preview:end -->"
+          BLOCK=$(printf '%s\n## Preview\n\n%s\n\nBuilt from %s.\n%s' "$START" "$URL" "$SHA" "$END")
+          PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          if ! jq -e --argjson n "$PR_NUMBER" '.number == $n' <<< "$PR_JSON" > /dev/null; then
+            echo "::error::Could not read PR $PR_NUMBER; left its description alone."
+            exit 1
+          fi
+          jq --arg s "$START" --arg e "$END" --arg block "$BLOCK" '
+            (.body // "") as $b
+            | ($b | split("\n")) as $l
+            | ($l | map(rtrimstr("\r"))) as $t
+            # Whether each line is inside a fenced code block, fences included.
+            | (reduce $t[] as $x ({f: null, in: []};
+                ([$x | capture("^ {0,3}(?<m>`{3,}|~{3,})")] | first | .m) as $m
+                | if .f then
+                    .in += [true]
+                    | if $m and ($m[0:1] == .f[0:1]) and (($m | length) >= (.f | length))
+                      then .f = null else . end
+                  elif $m then .f = $m | .in += [true]
+                  else .in += [false] end) | .in) as $fenced
+            | [range($t | length) | select(($fenced[.] | not) and $t[.] == $s)] as $starts
+            | [range($t | length) | select(($fenced[.] | not) and $t[.] == $e)] as $ends
+            | ([$starts[] as $i | select(any($ends[]; . > $i)) | $i] | last) as $i
+            | (if $i then [$ends[] | select(. > $i)] | first else null end) as $n
+            | {body: (
+                if $i
+                then $l[:$i] + [$block] + $l[$n + 1:] | join("\n")
+                else ($b | sub("\\s+$"; "")) + "\n\n---\n\n" + $block
+                end)}' <<< "$PR_JSON" |
+            gh api -X PATCH "repos/$REPO/pulls/$PR_NUMBER" --input - > /dev/null
