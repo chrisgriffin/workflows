@@ -24,6 +24,14 @@ const text = readFileSync(WORKFLOW, "utf8")
 const doc = yaml.load(text)
 const steps = doc.jobs.release.steps
 const named = name => steps.find(s => s.name === name)
+const publishPkg = () => named("Publish package")
+const action = name =>
+  yaml.load(
+    readFileSync(
+      join(__dirname, "..", ".github", "actions", name, "action.yml"),
+      "utf8",
+    ),
+  )
 
 // ops#646 — which branches cut a release is decided HERE, for every caller
 // at once. Every stub is a `uses:` call, and a called workflow evaluates its
@@ -88,6 +96,53 @@ describe("the npm publish step", () => {
     expect(setup.with["registry-url"]).toBe("${{ inputs.npm_registry_url }}")
     expect(named("Build release artifacts").env.NODE_AUTH_TOKEN).toBe(
       "${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}",
+    )
+  })
+})
+
+// One publish, in a composite action both jobs call: a version already on
+// the registry is skipped green, so a by-hand retry from main is safe.
+describe("the publish action and the by-hand retry", () => {
+  const publish = action("npm-publish")
+  const republish = doc.jobs.republish
+
+  it("the release job publishes through the action, with provenance an input", () => {
+    expect(publishPkg().uses).toBe(
+      "chrisgriffin/workflows/.github/actions/npm-publish@develop",
+    )
+    expect(publishPkg().with).toEqual({
+      provenance: "${{ inputs.npm_provenance }}",
+    })
+    expect(doc.on.workflow_call.inputs.npm_provenance).toMatchObject({
+      type: "boolean",
+      default: false,
+    })
+  })
+
+  it("skips a version the registry already has, before publishing", () => {
+    const run = publish.runs.steps[0].run
+    expect(run.indexOf('npm view "$NAME@$VERSION"')).toBeGreaterThan(-1)
+    expect(run.indexOf("exit 0")).toBeLessThan(run.indexOf("npm publish"))
+    expect(run).toMatch(/\[ "\$PROVENANCE" = true \] && args\+=\(--provenance/)
+  })
+
+  it("republish runs only by hand, from main, for a caller that publishes", () => {
+    expect(republish.if).toMatch(/github\.event_name == 'workflow_dispatch'/)
+    expect(republish.if).toMatch(/github\.ref == 'refs\/heads\/main'/)
+    expect(republish.if).toMatch(/inputs\.npm_registry_url != ''/)
+    expect(republish["timeout-minutes"]).toBeGreaterThan(0)
+  })
+
+  it("republish publishes through the same action, with the same token", () => {
+    const last = republish.steps.at(-1)
+    expect(last.uses).toBe(publishPkg().uses)
+    expect(last.with).toEqual(publishPkg().with)
+    expect(last.env.NODE_AUTH_TOKEN).toBe(publishPkg().env.NODE_AUTH_TOKEN)
+  })
+
+  it("the release job still never runs on a dispatch: it needs a merged PR", () => {
+    expect(doc.jobs.release.if).toMatch(
+      /github\.event\.pull_request\.merged == true/,
     )
   })
 })

@@ -1,0 +1,118 @@
+name: (reusable) Metrics snapshot
+
+# Called via `workflow_call` from a repo's thin metrics-snapshot.yml stub, on a
+# schedule: run the repo's GA4 report command and commit what it prints, as
+# `latest.json` plus a dated copy, to a payload-only branch. ops reads that
+# file through the repo's `metrics_snapshot` registry row (`<branch>:<path>`)
+# for PM Intake and the weekly metrics digest, so no model key lives here.
+#
+# The caller grants `contents: write` (the push to the payload branch) and
+# `packages: read` when its install pulls a private package. The report
+# command reads GA4_PROPERTY_ID and GA4_CREDENTIALS_JSON from its environment.
+
+on:
+  workflow_call:
+    inputs:
+      command:
+        description: >-
+          The command that prints the report as JSON on stdout, run after
+          `npm ci` with the lookback window appended as `--days <n>`.
+        required: false
+        type: string
+        default: npm run ga4:report --silent -- --json
+      days:
+        description: The lookback window, in days.
+        required: false
+        type: string
+        default: "14"
+      branch:
+        description: The payload-only branch the snapshot is committed to.
+        required: false
+        type: string
+        default: feedback-reports
+      dir:
+        description: The folder on that branch that holds the snapshots.
+        required: false
+        type: string
+        default: feedback-reports
+      node_version:
+        description: Node version used for the report.
+        required: false
+        type: string
+        default: "22"
+    secrets:
+      GA4_PROPERTY_ID:
+        description: The GA4 property the report reads.
+        required: true
+      GA4_CREDENTIALS_JSON:
+        description: The service account key the report authenticates with.
+        required: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # The report command runs in a tree that holds no token; the push
+          # below carries its own.
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+      - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+      - run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run the report
+        id: report
+        env:
+          GA4_PROPERTY_ID: ${{ secrets.GA4_PROPERTY_ID }}
+          GA4_CREDENTIALS_JSON: ${{ secrets.GA4_CREDENTIALS_JSON }}
+          COMMAND: ${{ inputs.command }}
+          DAYS: ${{ inputs.days }}
+          OUT: ${{ runner.temp }}/snapshot
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          bash -c "$COMMAND --days \"\$DAYS\"" > "$OUT/latest.json"
+          jq -e . "$OUT/latest.json" > /dev/null
+          TODAY=$(TZ='America/Los_Angeles' date +%Y-%m-%d)
+          cp "$OUT/latest.json" "$OUT/$TODAY.json"
+          echo "today=$TODAY" >> "$GITHUB_OUTPUT"
+
+      - name: Commit the snapshot to the payload branch
+        env:
+          TODAY: ${{ steps.report.outputs.today }}
+          BRANCH: ${{ inputs.branch }}
+          DIR: ${{ inputs.dir }}
+          OUT: ${{ runner.temp }}/snapshot
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1; then
+            git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch origin "$BRANCH"
+            git checkout "$BRANCH"
+          else
+            git checkout --orphan "$BRANCH"
+            git rm -rf . > /dev/null 2>&1 || true
+            printf '# %s\n\nPayload-only branch: metrics snapshots.\n' "$BRANCH" > README.md
+            git add README.md
+            git commit -m "chore($BRANCH): initialize payload-only branch"
+          fi
+          mkdir -p "$DIR"
+          cp "$OUT/latest.json" "$DIR/latest.json"
+          cp "$OUT/$TODAY.json" "$DIR/$TODAY.json"
+          git add "$DIR"
+          if git diff --cached --quiet; then
+            echo "The report matches the last snapshot; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore($BRANCH): snapshot $TODAY"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin "$BRANCH"

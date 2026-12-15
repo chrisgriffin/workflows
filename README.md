@@ -72,14 +72,24 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   not budgeted), `docs_owed` (empty: no templated doc owed), `rules_scan` (empty: no
   scan, and CLAUDE.md is held to the fleet's rules only when budgeted; paths
   name docs, none of which may restate a rule outside its home), `docs_only_paths`
-  (empty: every PR runs the full chain), `knip` (`false`; `true` runs Knip, pinned
+  (empty: every PR runs the full chain), `only_paths` (empty: every PR runs;
+  set, a PR changing none of those globs skips the chain and still reports
+  its check), `bespoke_workflows` (empty: every workflow file must be a stub;
+  below), `knip` (`false`; `true` runs Knip, pinned
   to one version, so unused code fails the PR: set it in the PR that clears
   the repo's findings, with real entry points declared in its `knip.json`).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
   `GITHUB_TOKEN`). A finished run starts the caller's Evaluator gate itself
   (`workflow_run`), so this body sends nothing anywhere.
-- The `CLAUDE.md` budget and the `docs/` check are the `repo-standard`
-  action's (§ Composite actions).
+- The `CLAUDE.md` budget, the `docs/` check and the stub check are the
+  `repo-standard` action's (§ Composite actions).
+- **Every workflow file is a stub.** The fleet's features (CI, releases,
+  publishing, deploy previews, Pages, snapshots) are bodies here, switched on
+  by a stub and configured by inputs, so every job in the caller's
+  `.github/workflows/` must be a `uses:` call on a `_reusable-*.yml` here. A
+  feature a body lacks becomes an input on it, never a repo's own steps. A
+  file whose work is unique to the repo goes in `bespoke_workflows`, and
+  the operator's `fleet/registry.json` holds it with its reason.
 - The calling job grants `contents: read` and `packages: read`.
 
 ```yaml
@@ -204,7 +214,9 @@ tag, and optionally attaches assets, publishes an npm package, or publishes a
 VS Code extension to the Marketplace and Open VSX.
 
 - Inputs: `node_version` (`22`), `build_command`, `release_assets`,
-  `npm_registry_url`, `npm_scope` (`@chrisgriffin`), `marketplace_packages`
+  `npm_registry_url`, `npm_scope` (`@chrisgriffin`), `npm_provenance`
+  (`false`; `true` publishes with `--provenance --access public`, and the stub
+  grants `id-token: write`), `marketplace_packages`
   (all but the first two defaults empty: the bare path), `floating_major_tag`
   (`false`; `true` also moves the `vX` tag onto the release, for a repo
   other repos `uses:` by tag).
@@ -280,6 +292,54 @@ jobs:
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
 ```
 
+- A version the registry already has is skipped, green. A stub that also
+  lists `workflow_dispatch` in its `on:` gets the retry: run from `main`, the
+  `republish` job publishes `main`'s version again, without cutting a
+  Release.
+
+## `_reusable-deploy-pages.yml` — GitHub Pages
+
+Builds a static site with the caller's command and publishes its folder to
+the repo's GitHub Pages.
+
+- Inputs: `build_command` (required), `path` (`storybook-static`),
+  `node_version` (`22`).
+- Secrets: none.
+- The stub grants `contents: read`, `pages: write` and `id-token: write`, and
+  holds the `pages` concurrency group. Pages' source is "GitHub Actions".
+
+```yaml
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  pages:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: chrisgriffin/workflows/.github/workflows/_reusable-deploy-pages.yml@develop
+    with:
+      build_command: npm run build:tokens && npm run build-storybook
+```
+
+## `_reusable-metrics-snapshot.yml` — the GA4 snapshot
+
+On the caller's schedule, runs its GA4 report command and commits the JSON,
+`latest.json` and a dated copy, to a payload-only branch, which the
+operator reads through the repo's `metrics_snapshot` registry row.
+
+- Inputs: `command` (`npm run ga4:report --silent -- --json`; `--days <n>` is
+  appended), `days` (`14`), `branch` and `dir` (`feedback-reports`),
+  `node_version` (`22`).
+- Secrets: `GA4_PROPERTY_ID`, `GA4_CREDENTIALS_JSON` (both required).
+- The stub grants `contents: write`, and `packages: read` when its install
+  pulls a private package.
+
 ## `_reusable-sync-main-to-develop.yml` — the merge-back
 
 After every push to `main`, merges `main` into `develop`; a conflict, or a
@@ -309,11 +369,16 @@ jobs:
   operator's shared agent docs; `check-docs.mjs` holds `docs/` to the
   templates under `templates/` (`docs-owed`), and on a pull request fails one
   that adds or removes a directory without touching `docs/architecture.md`
-  when the repo owes it. Those files are the one home of the rules, the
+  when the repo owes it; `check-workflows.mjs` fails a workflow file with a
+  job that is not a `uses:` call on a body here, unless the caller lists it in
+  `bespoke-workflows`. Those files are the one home of the rules, the
   templates and both checks: the runner downloads the action, so nothing is
   pasted into a body. `node .github/actions/repo-standard/sync-docs.mjs
 <checkout> <doc>...` lays the templates a repo owes into its checkout,
   keeping its slot text.
+- `.github/actions/npm-publish` — the fleet's one `npm publish`, skipping a
+  version the registry already has; the release body's publish and its
+  `republish` retry both call it.
 - `.github/actions/setup-npm` — installs the fleet's npm into its own prefix
   under `$RUNNER_TEMP` and puts it first on `PATH`, ahead of the one
   setup-node brings, which it never installs over (workflows#157); the one

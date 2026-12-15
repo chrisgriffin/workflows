@@ -81,6 +81,12 @@ describe("the action", () => {
     expect(stepNamed("Check restated rules").env).toEqual({
       PATHS: "${{ inputs.rules-scan }}",
     })
+    expect(stepNamed("Check workflows are stubs").env).toEqual({
+      BESPOKE: "${{ inputs.bespoke-workflows }}",
+    })
+    expect(stepNamed("Check workflows are stubs").run).toBe(
+      'node "$GITHUB_ACTION_PATH/check-workflows.mjs"',
+    )
     for (const s of action.runs.steps) expect(s.run).not.toMatch(/\$\{\{/)
   })
 
@@ -99,6 +105,99 @@ describe("the action", () => {
 // only point at it. Rules here are rules.json's own, so a fixture states one
 // by its real pattern.
 // ---------------------------------------------------------------------------
+// Every fleet feature is a body here, switched on by a stub and configured
+// with inputs; a repo's own steps are allowed only for work unique to it,
+// listed in bespoke_workflows with its reason in ops's registry.
+describe("check-workflows.mjs", () => {
+  const STUB = `name: CI
+on:
+  pull_request:
+jobs:
+  build:
+    # a comment
+    if: github.event.pull_request.draft == false
+    uses: chrisgriffin/workflows/.github/workflows/_reusable-node-ci.yml@develop
+    with:
+      run: npm test
+    secrets:
+      NODE_AUTH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+`
+  const OWN = `name: Own
+on: push
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+`
+  function repoWith(files) {
+    const cwd = tmp("check-workflows-")
+    mkdirSync(join(cwd, ".github", "workflows"), { recursive: true })
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(join(cwd, ".github", "workflows", name), text)
+    return cwd
+  }
+  const run = (files, bespoke = "") =>
+    node("check-workflows.mjs", repoWith(files), { BESPOKE: bespoke })
+
+  it("passes a repo of stubs on this repo's bodies", () => {
+    const r = run({ "ci.yml": STUB, "b.yaml": STUB })
+    expect(r.code).toBe(0)
+    expect(r.out).toContain("2 workflow file(s): every job a stub.")
+  })
+
+  it("fails a job with its own steps, naming the file, the job and the fix", () => {
+    const r = run({ "ci.yml": STUB, "own.yml": OWN })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("::error file=.github/workflows/own.yml::")
+    expect(r.out).toContain("job `sync` runs its own steps")
+    expect(r.out).toContain("bespoke_workflows")
+    expect(r.out).not.toContain("ci.yml:")
+  })
+
+  it("fails a job calling anything but a chrisgriffin/workflows body", () => {
+    const other = STUB.replace(
+      "chrisgriffin/workflows/.github/workflows/_reusable-node-ci.yml@develop",
+      "someone/else/.github/workflows/ci.yml@main",
+    )
+    const r = run({ "ci.yml": other })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain(
+      "calls `someone/else/.github/workflows/ci.yml@main`",
+    )
+  })
+
+  it("skips a file the caller lists as bespoke, and only that file", () => {
+    expect(run({ "own.yml": OWN }, "own.yml").code).toBe(0)
+    const r = run({ "own.yml": OWN, "two.yml": OWN }, "own.yml")
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("two.yml")
+    expect(r.out).not.toContain("own.yml:")
+  })
+
+  it("fails a listed file that is gone, so the list cannot outlive it", () => {
+    const r = run({ "ci.yml": STUB }, "gone.yml")
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("gone.yml: is listed in bespoke_workflows")
+  })
+
+  it("* excuses every file, for the operator itself", () => {
+    expect(run({ "own.yml": OWN }, "*").code).toBe(0)
+  })
+
+  it("fails a file it cannot read by line, never passes it unread", () => {
+    const r = run({ "odd.yml": OWN.replace(/^ {2}sync:/m, "    sync:") })
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("not laid out two spaces a level")
+    expect(run({ "none.yml": "name: x\non: push\n" }).code).toBe(1)
+  })
+
+  it("passes a repo with no workflows folder", () => {
+    const cwd = tmp("check-workflows-empty-")
+    expect(node("check-workflows.mjs", cwd, { BESPOKE: "" }).code).toBe(0)
+  })
+})
+
 describe("check-rules.mjs", () => {
   const RULES = JSON.parse(readFileSync(join(ACTION, "rules.json"), "utf8"))
   // A rule whose pattern opens with plain words, so a fixture states it
