@@ -158,6 +158,15 @@ on:
         required: false
         type: string
         default: ""
+      enforce_stubs:
+        description: >-
+          `true` fails the gate on a `Check workflows are stubs` finding.
+          `false` (the default) reports each as a warning and passes: every
+          caller is on @develop, so the check lands warning-only and a repo
+          turns it on in the PR that moves its own workflows onto bodies.
+        required: false
+        type: boolean
+        default: false
       only_paths:
         description: >-
           Space-separated git pathspec globs (`components/** .storybook/**`).
@@ -315,6 +324,7 @@ jobs:
           docs-owed: ${{ inputs.docs_owed }}
           rules-scan: ${{ inputs.rules_scan }}
           bespoke-workflows: ${{ inputs.bespoke_workflows }}
+          enforce-stubs: ${{ inputs.enforce_stubs }}
 
       # Docs-only = a PR whose every changed path matches one of the caller's
       # `docs_only_paths` globs. Git does the matching (`docs/**` nested,

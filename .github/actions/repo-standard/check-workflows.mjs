@@ -3,7 +3,7 @@
  * Hold a caller's `.github/workflows/` to thin stubs, run in its checkout by
  * this action:
  *
- *   BESPOKE="figma-sync.yml" node check-workflows.mjs
+ *   BESPOKE="figma-sync.yml" ENFORCE=true node check-workflows.mjs
  *
  * Everything the fleet does (CI, releases, publishing, deploy previews, Pages,
  * snapshots) is a body in this repo that a repo switches on with a stub and
@@ -14,6 +14,12 @@
  * input, which ops's fleet registry holds with the reason), and is skipped;
  * `*` skips every file, for the operator itself. A listed file that does not
  * exist fails, so the list cannot outlive what it excused.
+ *
+ * Warning only until the caller sets ENFORCE (the stub's `enforce_stubs`
+ * input) to `true`: every caller calls this at @develop, so a failing check
+ * would turn each one's gate red the moment it merged, before any had moved
+ * its own workflows onto bodies. Unenforced, each finding is a `::warning`
+ * and the step passes; a caller turns it on in the PR that clears them.
  *
  * Read by line, not parsed: the action imports only Node's built-ins. The
  * fleet's YAML is Prettier's, two spaces a level, so a job is a key two
@@ -27,6 +33,8 @@ const DIR = ".github/workflows"
 const BODY =
   /^chrisgriffin\/workflows\/\.github\/workflows\/_reusable-[\w-]+\.ya?ml@/
 const bespoke = (process.env.BESPOKE || "").split(/\s+/).filter(Boolean)
+const enforce = process.env.ENFORCE === "true"
+const level = enforce ? "error" : "warning"
 if (bespoke.includes("*")) {
   console.log("bespoke_workflows is *: every workflow file is the repo's own.")
   process.exit(0)
@@ -37,7 +45,7 @@ const files = existsSync(DIR)
   : []
 const errors = []
 const fail = (file, msg) =>
-  errors.push(`::error file=${DIR}/${file}::${file}: ${msg}`)
+  errors.push(`::${level} file=${DIR}/${file}::${file}: ${msg}`)
 
 for (const name of bespoke)
   if (!files.includes(name))
@@ -89,7 +97,11 @@ for (const file of files) {
 
 if (errors.length) {
   for (const e of errors) console.log(e)
-  process.exit(1)
+  if (enforce) process.exit(1)
+  console.log(
+    `${errors.length} workflow finding(s), warning only: set enforce_stubs: true in the CI stub once they are cleared.`,
+  )
+  process.exit(0)
 }
 console.log(
   `${files.length} workflow file(s): every job a stub${bespoke.length ? `, ${bespoke.join(" ")} the repo's own` : ""}.`,

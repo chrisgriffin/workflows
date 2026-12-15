@@ -45,6 +45,13 @@ inputs:
       its reason. Empty (the default) excuses none.
     required: false
     default: ""
+  enforce-stubs:
+    description: >-
+      `true` fails the stub check on a finding; anything else (the default)
+      reports each one as a warning and passes, so callers move their
+      workflows onto bodies before it can turn their gate red.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -71,4 +78,5 @@ runs:
       shell: bash
       env:
         BESPOKE: ${{ inputs.bespoke-workflows }}
+        ENFORCE: ${{ inputs.enforce-stubs }}
       run: node "$GITHUB_ACTION_PATH/check-workflows.mjs"

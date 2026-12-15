@@ -83,6 +83,7 @@ describe("the action", () => {
     })
     expect(stepNamed("Check workflows are stubs").env).toEqual({
       BESPOKE: "${{ inputs.bespoke-workflows }}",
+      ENFORCE: "${{ inputs.enforce-stubs }}",
     })
     expect(stepNamed("Check workflows are stubs").run).toBe(
       'node "$GITHUB_ACTION_PATH/check-workflows.mjs"',
@@ -138,7 +139,10 @@ jobs:
     return cwd
   }
   const run = (files, bespoke = "") =>
-    node("check-workflows.mjs", repoWith(files), { BESPOKE: bespoke })
+    node("check-workflows.mjs", repoWith(files), {
+      BESPOKE: bespoke,
+      ENFORCE: "true",
+    })
 
   it("passes a repo of stubs on this repo's bodies", () => {
     const r = run({ "ci.yml": STUB, "b.yaml": STUB })
@@ -190,6 +194,21 @@ jobs:
     expect(r.code).toBe(1)
     expect(r.out).toContain("not laid out two spaces a level")
     expect(run({ "none.yml": "name: x\non: push\n" }).code).toBe(1)
+  })
+
+  // Every caller is on @develop: an enforcing default would turn each one's
+  // gate red on merge, before any had moved its workflows onto bodies.
+  it("unenforced (the default), warns on every finding and passes", () => {
+    for (const enforce of [undefined, "", "false"]) {
+      const env = { BESPOKE: "gone.yml" }
+      if (enforce !== undefined) env.ENFORCE = enforce
+      const r = node("check-workflows.mjs", repoWith({ "own.yml": OWN }), env)
+      expect(r.code).toBe(0)
+      expect(r.out).toContain("::warning file=.github/workflows/own.yml::")
+      expect(r.out).toContain("::warning file=.github/workflows/gone.yml::")
+      expect(r.out).not.toContain("::error")
+      expect(r.out).toContain("set enforce_stubs: true")
+    }
   })
 
   it("passes a repo with no workflows folder", () => {

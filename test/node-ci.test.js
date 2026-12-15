@@ -373,6 +373,7 @@ describe("the repo-standard step", () => {
       "docs-owed": "${{ inputs.docs_owed }}",
       "rules-scan": "${{ inputs.rules_scan }}",
       "bespoke-workflows": "${{ inputs.bespoke_workflows }}",
+      "enforce-stubs": "${{ inputs.enforce_stubs }}",
     })
   })
 

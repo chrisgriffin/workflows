@@ -75,7 +75,8 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   (empty: every PR runs the full chain), `only_paths` (empty: every PR runs;
   set, a PR changing none of those globs skips the chain and still reports
   its check), `bespoke_workflows` (empty: every workflow file must be a stub;
-  below), `knip` (`false`; `true` runs Knip, pinned
+  below), `enforce_stubs` (`false`: the stub check only warns; `true` fails
+  the gate on it), `knip` (`false`; `true` runs Knip, pinned
   to one version, so unused code fails the PR: set it in the PR that clears
   the repo's findings, with real entry points declared in its `knip.json`).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
@@ -89,7 +90,10 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   `.github/workflows/` must be a `uses:` call on a `_reusable-*.yml` here. A
   feature a body lacks becomes an input on it, never a repo's own steps. A
   file whose work is unique to the repo goes in `bespoke_workflows`, and
-  the operator's `fleet/registry.json` holds it with its reason.
+  the operator's `fleet/registry.json` holds it with its reason. The check
+  warns until the caller sets `enforce_stubs: true`, in the PR that clears
+  its warnings: every caller is on `@develop`, so an enforcing default would
+  turn each one's gate red the day it merged.
 - The calling job grants `contents: read` and `packages: read`.
 
 ```yaml
@@ -292,10 +296,26 @@ jobs:
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
 ```
 
-- A version the registry already has is skipped, green. A stub that also
-  lists `workflow_dispatch` in its `on:` gets the retry: run from `main`, the
+- A version the registry already has is skipped, green. The retry, for a
+  publish that failed after its Release was cut: run from `main`, the
   `republish` job publishes `main`'s version again, without cutting a
-  Release.
+  Release. It needs two changes to the stub above: `workflow_dispatch` in its
+  `on:`, and the job's guard widened to let a dispatch through, or the call
+  is skipped and the run is green with nothing published. The release job
+  inside the body still runs only for a merged `release/` or `hotfix/` PR.
+
+```yaml
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.merged == true
+```
 
 ## `_reusable-deploy-pages.yml` — GitHub Pages
 
