@@ -9,17 +9,11 @@
  * in tmp; the CLAUDE.md budget and the docs/ standard are the repo-standard
  * action's, run in test/repo-standard.test.js.
  */
-const {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} = require("fs")
+const { mkdirSync, readFileSync, writeFileSync } = require("fs")
 const { spawnSync } = require("child_process")
-const { tmpdir } = require("os")
 const { dirname, join } = require("path")
 const yaml = require("js-yaml")
+const { tmp } = require("./tmp")
 
 const WORKFLOW = join(
   __dirname,
@@ -31,14 +25,6 @@ const WORKFLOW = join(
 const doc = yaml.load(readFileSync(WORKFLOW, "utf8"))
 const steps = doc.jobs.ci.steps
 const stepNamed = name => steps.find(s => s.name === name)
-
-const tmps = []
-const tmp = prefix => {
-  const d = mkdtempSync(join(tmpdir(), prefix))
-  tmps.push(d)
-  return d
-}
-afterAll(() => tmps.forEach(d => rmSync(d, { recursive: true, force: true })))
 
 /** Run a step's own `run:` under `bash -e`, the shell Actions gives a bare run. */
 function sh(step, cwd, env) {

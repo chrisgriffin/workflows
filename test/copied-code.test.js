@@ -7,31 +7,16 @@
  * whose HEAD is a pull request's merge commit. jscpd is the real one: a fake
  * `npx` first on PATH hands the call to node_modules, so nothing downloads.
  */
-const {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} = require("fs")
+const { chmodSync, mkdirSync, readFileSync, writeFileSync } = require("fs")
 const { spawnSync } = require("child_process")
-const { tmpdir } = require("os")
 const { dirname, join } = require("path")
 const yaml = require("js-yaml")
+const { tmp } = require("./tmp")
 
 const ROOT = join(__dirname, "..")
 const ACTION = join(ROOT, ".github", "actions", "copied-code")
 const SCRIPT = join(ACTION, "check-copies.mjs")
 const PINNED = require("../package.json").devDependencies.jscpd
-
-const tmps = []
-const tmp = prefix => {
-  const d = mkdtempSync(join(tmpdir(), prefix))
-  tmps.push(d)
-  return d
-}
-afterAll(() => tmps.forEach(d => rmSync(d, { recursive: true, force: true })))
 
 /** A directory holding one executable `npx` with this shell body. */
 function npx(body) {
