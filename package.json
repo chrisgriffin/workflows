@@ -19,6 +19,7 @@
     "globals": "^17.13.0",
     "jest": "^30.2.0",
     "js-yaml": "^5.2.3",
+    "jscpd": "5.4.3",
     "prettier": "^3.9.10"
   },
   "overrides": {
