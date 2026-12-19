@@ -19,5 +19,5 @@
 - `test/node-ci.test.js`: the input and the step. `test/workflows.test.js`: the list of actions this repo holds.
 - README: the node-ci inputs and Composite actions.
 - `package.json` and the lockfile: the `jscpd` dev dependency.
-- Shakedown (build.md step 6): a run of a caller against this body on a branch, recorded in the PR body.
+- Shakedown (build.md step 6): the step calls the action at `@develop`, so its first run on a runner is a caller's next pull request after this merges. Before that, the script ran here against two callers' checkouts with the real `npx`, recorded in the PR body.
 - cost — one step in a job that already runs, no new job or trigger. The scan measured 2 seconds on the largest calling repo (643 code files), plus the `npx` download.

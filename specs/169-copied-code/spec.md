@@ -8,11 +8,11 @@ The shared Node CI checks for unused code with Knip and has no check for copied 
 
 ## Success Criteria
 
-- [ ] A pull request that adds a block of code copied from elsewhere in the repo, or adds the same block twice, fails the gate, and the error names both places.
-- [ ] A copy already on the base branch never fails a pull request, including one that edits a line inside it.
-- [ ] The check runs for every caller with no change to its stub, and skips on a push, a docs-only pull request and one outside `only_paths`.
-- [ ] A caller turns it off for a job with one input, and the README says what the check covers.
-- [ ] **Runnable:** `npx jest test/copied-code.test.js` exits 0 (the work adds that file; exits 1 today).
+- [x] A pull request that adds a block of code copied from elsewhere in the repo, or adds the same block twice, fails the gate, and the error names both places.
+- [x] A copy already on the base branch never fails a pull request, including one that edits a line inside it.
+- [x] The check runs for every caller with no change to its stub, and skips on a push, a docs-only pull request and one outside `only_paths`.
+- [x] A caller turns it off for a job with one input, and the README says what the check covers.
+- [x] **Runnable:** `npx jest test/copied-code.test.js` exits 0 (the work adds that file; exits 1 today).
 
 ## Constraints
 
