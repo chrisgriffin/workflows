@@ -1,0 +1,19 @@
+# The copied-code check (#169), run in the caller's checkout by
+# _reusable-node-ci.yml on a pull request. It needs Node and `npx`, so it
+# runs after setup-node, unlike the repo-standard action, and a docs-only
+# pull request skips it. The check is one file here, which the runner
+# downloads, so nothing is pasted into the body.
+name: Copied code
+description: >-
+  Fail a pull request that adds a copy of code the repo already has. jscpd,
+  pinned to one version, finds the copies, and only the ones the pull request
+  adds fail.
+
+runs:
+  using: composite
+  steps:
+    - name: Check for copied code
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+      run: node "$GITHUB_ACTION_PATH/check-copies.mjs"
