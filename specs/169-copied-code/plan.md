@@ -11,6 +11,7 @@
 - Reused as is: jscpd, pinned to one exact version (rung 6 of build.md, a maintained tool). The base lookup is `check-docs.mjs`'s (`HEAD^1`, the first parent of the pull request's merge commit, which the body's `fetch-depth: 2` brings). The step's `if:` is the Knip step's, plus the pull-request test.
 - Searched for a way to skip our own diff reading. jscpd has `--baseline-from-ref` with `--fail-on-new-clones`, which reports clones the base ref lacks. Tried on a throwaway repo at 5.4.3, it fails two cases this issue names: one edited line inside a copy already on the base splits it into two "new" clones, and a moved file is a "new" clone. So the script reads `git diff` itself: a copy counts when at least half the lines of one side are lines the pull request adds.
 - `.gitattributes` `linguist-generated` marks a generated file, which is skipped. That is GitHub's own convention, so a repo states the fact in a file that already has a meaning. A repo's `.jscpd.json` is not read, and a line the pull request adds with a jscpd ignore marker fails, so nothing in a repo loosens the check.
+- `test/tmp.js` holds the tmp-directory helper. The first draft of `test/copied-code.test.js` copied it from `test/node-ci.test.js`, the check named the copy when run on this branch, and both files now import the one helper. The other suites keep the copies they had.
 - `jscpd` is a dev dependency here at the same version so the tests run the real tool. A test fails when the script's pin and `package.json` differ.
 
 ## Surfaces touched

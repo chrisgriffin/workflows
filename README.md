@@ -494,6 +494,8 @@ docs sync, the copied-code check, the gate's PR resolution and push fan-out, the
 version bump, PR list and changelog splice, the release's changelog cut and
 Marketplace publish and read-back, the sync's refused-push fallback, the mention
 hook's guard.
+`test/tmp.js` is the tmp-directory helper the copied-code and CI gate suites
+import.
 `test/workflows.test.js` pins what every file here follows: `workflow_call`
 only, secrets declared by name, a timeout on every job, a full commit SHA on
 every GitHub-owned action, nothing under `chrisgriffin/ops/.github`.
