@@ -211,14 +211,14 @@ jobs:
           private-key: ${{ secrets.LOOP_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           # Named (#165): an unnamed mint takes every permission the App holds.
-          # workflows: write lets a merge or update-branch carry a workflow file.
+          # No workflows (#167): the installation does not grant it, and a mint
+          # that asks for a permission the installation lacks is refused whole.
           permission-actions: write
           permission-checks: read
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
           permission-statuses: write
-          permission-workflows: write
       - name: Name a caller still on a person's token
         if: steps.prs.outputs.prs != '' && env.LOOP_APP_ID == ''
         run: echo "::warning::This repo's evaluator-gate.yml passes no LOOP_APP_ID or LOOP_APP_PRIVATE_KEY, so the gate runs on OPS_GH_TOKEN and TARGET_TOKEN, a person's hourly limit. Re-sync the stub and set the two secrets."

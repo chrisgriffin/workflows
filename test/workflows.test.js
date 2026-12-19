@@ -303,10 +303,17 @@ echo ${draft}
       "permission-issues": "write",
       "permission-pull-requests": "write",
       "permission-statuses": "write",
-      "permission-workflows": "write",
     })
     expect(warn.if).toBe("steps.prs.outputs.prs != '' && env.LOOP_APP_ID == ''")
     expect(warn.run).toMatch(/^echo "::warning::.*LOOP_APP_ID/)
+  })
+
+  // The App's installation grants no `workflows`, and GitHub refuses a mint
+  // that asks for any permission the installation lacks, so naming it failed
+  // the gate in every calling repo.
+  it("#167: the mint asks for no workflows permission, which the loop App's installation does not grant", () => {
+    const [, mint] = gate.jobs.gate.steps
+    expect(mint.with).not.toHaveProperty("permission-workflows")
   })
 
   it("reads every event field as env, never interpolated into the shell", () => {
