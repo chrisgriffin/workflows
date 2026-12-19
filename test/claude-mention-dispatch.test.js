@@ -8,24 +8,10 @@
  * request: it is retried, and anything else still fails the step and names
  * the error.
  */
-const { readFileSync, writeFileSync, mkdtempSync, chmodSync } = require("fs")
-const { spawnSync } = require("child_process")
-const { join } = require("path")
-const os = require("os")
-const yaml = require("js-yaml")
+const { readWorkflow } = require("./workflow-file")
+const { runWithStubGh } = require("./stub-gh")
 
-const doc = yaml.load(
-  readFileSync(
-    join(
-      __dirname,
-      "..",
-      ".github",
-      "workflows",
-      "_reusable-claude-mention.yml",
-    ),
-    "utf8",
-  ),
-)
+const { doc } = readWorkflow("_reusable-claude-mention.yml")
 const step = name => doc.jobs.dispatch.steps.find(s => s.name === name)
 const dispatch = step("Dispatch to the operator")
 const groom = step("Dispatch the groom")
@@ -38,26 +24,10 @@ const GROOM_ARGS =
   "workflow run groom-on-open.yml --repo chrisgriffin/ops --ref develop -f target=token-atlas -f issue=42"
 
 // `answers` is one { exit, out } per gh call; past the end, gh succeeds.
-function run(answers, script = dispatch.run) {
-  const dir = mkdtempSync(join(os.tmpdir(), "mention-dispatch-"))
-  const calls = join(dir, "calls")
-  writeFileSync(calls, "")
-  const cases = answers
-    .map(
-      (a, i) =>
-        `  ${i + 1}) printf '%s\\n' ${JSON.stringify(a.out)} >&2; exit ${a.exit} ;;`,
-    )
-    .join("\n")
-  writeFileSync(
-    join(dir, "gh"),
-    `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nn=$(( $(wc -l < "${calls}") ))\ncase "$n" in\n${cases}\nesac\nexit 0\n`,
-  )
-  writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexit 0\n")
-  chmodSync(join(dir, "gh"), 0o755)
-  chmodSync(join(dir, "sleep"), 0o755)
-  const r = spawnSync("bash", ["-c", script], {
-    env: {
-      PATH: `${dir}:${process.env.PATH}`,
+const run = (answers, script = dispatch.run) =>
+  runWithStubGh(
+    script,
+    {
       GH_TOKEN: "t",
       TARGET: "token-atlas",
       PLACEHOLDER_ID: "123",
@@ -67,15 +37,8 @@ function run(answers, script = dispatch.run) {
       ACTOR: "someone",
       ISSUE: "42",
     },
-    encoding: "utf8",
-  })
-  const lines = readFileSync(calls, "utf8").trim()
-  return {
-    status: r.status,
-    out: r.stdout + r.stderr,
-    calls: lines ? lines.split("\n") : [],
-  }
-}
+    { answers },
+  )
 
 const err5xx = { exit: 1, out: `HTTP 500: Internal Server Error (${URL})` }
 const err4xx = { exit: 1, out: `HTTP 403: Resource not accessible (${URL})` }
