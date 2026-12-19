@@ -90,7 +90,8 @@ describe("every _reusable-*.yml is a workflow_call body", () => {
 
 // ops#1164, ops#3015 part 5 — the gate runs on five events and no other: a
 // PR event, a dispatch naming the PR (a Routine's answer, the clock), a
-// finished CI run, the owner's `/autofix` or `/ci`, and a push to the PRs' base.
+// finished CI run, the owner's `/autofix` or `/ci-here`, and a push to the
+// PRs' base.
 describe("_reusable-evaluator-gate.yml — the gate's five events", () => {
   const gate = load("_reusable-evaluator-gate.yml")
   const cond = gate.jobs.gate.if
@@ -194,7 +195,7 @@ echo ${draft}
     )
   })
 
-  it("workflows#177 the owner's /ci on a PR runs it too, so the CI hold lifts", () => {
+  it("workflows#177 the owner's /ci-here on a PR runs it too, so the CI hold lifts", () => {
     const clause = cond.slice(
       cond.indexOf("github.event_name == 'issue_comment'"),
     )
