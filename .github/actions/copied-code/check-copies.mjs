@@ -12,7 +12,7 @@
  * half the lines of one side are lines the pull request adds, read from
  * `git diff -w HEAD^1 HEAD` (the checkout is the pull request's merge commit,
  * and its first parent is the base), and that side's text, whitespace aside,
- * was not already in its file on the base. A copy already on the base
+ * is in its file more times than it was on the base. A copy already on the base
  * passes, with an edit inside it, a moved file or a re-indented or re-wrapped
  * block too, so no repo clears what it carries before this runs.
  *
@@ -232,9 +232,14 @@ const side = ({ name, start, end }) => {
     share: mine / (end - start + 1),
   }
 }
+/** How many times `part` occurs in `whole`, without overlap. */
+const count = (whole, part) => (part ? whole.split(part).length - 1 : 0)
 /**
- * Whether this side's text, whitespace aside, was already in its file on the
- * base: a block re-indented or re-wrapped by hand or by a formatter.
+ * Whether this side's own lines, whitespace aside, were already in its file
+ * on the base: a block re-indented or re-wrapped by hand or by a formatter.
+ * The base file must hold the text as many times as HEAD's file does, so a
+ * block pasted again into the file it came from is a new copy, not an old
+ * one found where it already was.
  */
 function onBase({ path, start, end }) {
   let base
@@ -243,11 +248,14 @@ function onBase({ path, start, end }) {
   } catch {
     return false
   }
-  const text = readFileSync(join(root, path), "utf8")
-    .split("\n")
-    .slice(start - 1, end)
-    .join("\n")
-  return squash(base).includes(squash(text))
+  const head = readFileSync(join(root, path), "utf8")
+  const text = squash(
+    head
+      .split("\n")
+      .slice(start - 1, end)
+      .join("\n"),
+  )
+  return count(squash(base), text) >= count(squash(head), text)
 }
 for (const d of found) {
   // The side the pull request added more of leads. A tie keeps jscpd's order.

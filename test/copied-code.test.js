@@ -191,6 +191,38 @@ describe("a copy the pull request adds fails", () => {
     expect(r.out).toContain("src/a.mjs:1-10")
   })
 
+  // A block pasted again into the file it came from: its text was in that
+  // file on the base, once, so only a count of copies can tell it is new.
+  test.each([
+    ["a ten-line block", BLOCK, "src/a.mjs:1-10"],
+    ["a thirty-line block", LONG, "src/a.mjs:1-30"],
+  ])("%s pasted again into the file it came from", (_, block, first) => {
+    const r = check(
+      repo(
+        { "src/a.mjs": block, "src/c.mjs": OTHER },
+        { "src/a.mjs": `${block}\n${block}` },
+      ),
+    )
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/^::error file=src\/a\.mjs,line=\d+::/m)
+    expect(r.out).toContain(first)
+    expect(r.out).not.toMatch(PASSED)
+  })
+
+  it("a block pasted again, re-indented, into the file it came from", () => {
+    const indented = LONG.split("\n")
+      .map(l => (l ? `  ${l}` : l))
+      .join("\n")
+    const r = check(
+      repo(
+        { "src/a.mjs": LONG, "src/c.mjs": OTHER },
+        { "src/a.mjs": `${LONG}\nif (x) {\n${indented}}\n` },
+      ),
+    )
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/src\/a\.mjs:\d+-\d+ copies src\/a\.mjs:\d+-\d+/)
+  })
+
   it("whatever the repo's own .jscpd.json says", () => {
     const r = check(
       repo(
@@ -283,6 +315,16 @@ describe("a copy already on the base, rewritten around its whitespace, never fai
   it("when the pull request re-wraps its lines", () => {
     const wrapped = LONG.replace(/ && /g, " &&\n      ")
     const r = check(repo(base, { "src/b.mjs": wrapped }))
+    expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+
+  it("when both copies sit in one file and the pull request re-indents one", () => {
+    const r = check(
+      repo(
+        { "src/a.mjs": `${LONG}\n${LONG}`, "src/c.mjs": OTHER },
+        { "src/a.mjs": `${LONG}\ntry {\n${indent(LONG)}} catch {}\n` },
+      ),
+    )
     expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
   })
 
