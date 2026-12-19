@@ -7,7 +7,13 @@
  * whose HEAD is a pull request's merge commit. jscpd is the real one: a fake
  * `npx` first on PATH hands the call to node_modules, so nothing downloads.
  */
-const { chmodSync, mkdirSync, readFileSync, writeFileSync } = require("fs")
+const {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require("fs")
 const { spawnSync } = require("child_process")
 const { dirname, join } = require("path")
 const yaml = require("js-yaml")
@@ -245,6 +251,77 @@ describe("a copy already on the base never fails", () => {
       }),
     )
     expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+})
+
+// A whitespace-only or formatter-driven rewrite of a copy the base carries
+// adds no copy: the class of "an edit inside it" the diff's lines cannot see.
+describe("a copy already on the base, rewritten around its whitespace, never fails", () => {
+  const base = { "src/a.mjs": LONG, "src/b.mjs": LONG, "src/c.mjs": OTHER }
+  const indent = text =>
+    text
+      .split("\n")
+      .map(l => (l ? `  ${l}` : l))
+      .join("\n")
+
+  it("when the pull request re-indents it inside a new block", () => {
+    const r = check(
+      repo(base, { "src/b.mjs": `try {\n${indent(LONG)}} catch {}\n` }),
+    )
+    expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+
+  it("when the pull request re-indents it and edits one line inside it", () => {
+    const edited = indent(LONG).split("\n")
+    edited[14] = '    out.push("one line changed")'
+    const r = check(
+      repo(base, { "src/b.mjs": `try {\n${edited.join("\n")}} catch {}\n` }),
+    )
+    expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+
+  it("when the pull request re-wraps its lines", () => {
+    const wrapped = LONG.replace(/ && /g, " &&\n      ")
+    const r = check(repo(base, { "src/b.mjs": wrapped }))
+    expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+
+  it("while a re-indented copy of it pasted into another file still fails", () => {
+    const r = check(
+      repo(base, { "src/c.mjs": `${OTHER}\nif (x) {\n${indent(LONG)}}\n` }),
+    )
+    expect(r.code).toBe(1)
+    expect(r.out).toMatch(/src\/c\.mjs:\d+-\d+ copies src\/(a|b)\.mjs/)
+  })
+})
+
+// The check reads HEAD, never the working tree: a caller's gate runs first
+// and may delete or rewrite tracked files (agentic-ds's init does both).
+describe("what the repo's gate did to the working tree changes nothing", () => {
+  it("a tracked file the gate deleted", () => {
+    const cwd = repo(
+      { "src/a.mjs": BLOCK, "cli/run.mjs": OTHER },
+      { "src/d.mjs": LONG },
+    )
+    rmSync(join(cwd, "cli"), { recursive: true })
+    rmSync(join(cwd, "src", "a.mjs"))
+    const r = check(cwd)
+    expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+
+  it("a tracked file the gate rewrote into a copy", () => {
+    const cwd = repo({ "src/a.mjs": BLOCK }, { "src/d.mjs": OTHER })
+    writeFileSync(join(cwd, "src", "d.mjs"), BLOCK)
+    const r = check(cwd)
+    expect(r).toEqual({ code: 0, out: expect.stringMatching(PASSED) })
+  })
+
+  it("a copy the pull request added, which the gate then deleted, still fails", () => {
+    const cwd = repo({ "src/a.mjs": BLOCK }, { "src/b.mjs": BLOCK })
+    rmSync(join(cwd, "src", "b.mjs"))
+    const r = check(cwd)
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("src/b.mjs:1-10 copies src/a.mjs:1-10")
   })
 })
 

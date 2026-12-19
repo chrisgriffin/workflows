@@ -5,12 +5,16 @@
  *
  *   EVENT=pull_request node check-copies.mjs
  *
- * jscpd, pinned, scans every code file git tracks. A copy fails only when
- * the pull request adds it: at least half the lines of one side are lines
- * the pull request adds, read from `git diff HEAD^1 HEAD` (the checkout is
- * the pull request's merge commit, and its first parent is the base). A copy
- * already on the base passes, with an edit inside it or a moved file too, so
- * no repo clears what it carries before this runs.
+ * jscpd, pinned, scans every code file HEAD tracks, as HEAD has it: the
+ * files are written out of git into a tmp directory, so a repo's gate that
+ * deletes or rewrites files in the working tree before this runs changes
+ * nothing here. A copy fails only when the pull request adds it: at least
+ * half the lines of one side are lines the pull request adds, read from
+ * `git diff -w HEAD^1 HEAD` (the checkout is the pull request's merge commit,
+ * and its first parent is the base), and that side's text, whitespace aside,
+ * was not already in its file on the base. A copy already on the base
+ * passes, with an edit inside it, a moved file or a re-indented or re-wrapped
+ * block too, so no repo clears what it carries before this runs.
  *
  * Code is .js .mjs .cjs .jsx .ts .tsx .css .scss .sh .zsh .py, outside
  * specs/, .specify/, fixtures/, __snapshots__/ and public/, less *.d.ts,
@@ -23,6 +27,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process"
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -30,7 +35,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative, sep } from "node:path"
+import { dirname, join, relative, sep } from "node:path"
 
 // The one place this action's jscpd version is written.
 const JSCPD = "5.4.3"
@@ -60,21 +65,44 @@ try {
   process.exit(0)
 }
 
-/** Every tracked code file, less the ones .gitattributes calls generated. */
+/**
+ * Every code file HEAD tracks, as `path → blob id`, less the ones HEAD's
+ * .gitattributes calls generated. Read from HEAD, never the working tree,
+ * which the repo's gate may have changed.
+ */
 function codeFiles() {
-  const tracked = git(["ls-files", "-z"])
-    .split("\0")
-    .filter(f => CODE.test(f) && !NOT_CODE.test(f))
-  if (!tracked.length) return tracked
+  const blobs = new Map()
+  for (const entry of git(["ls-tree", "-r", "-z", "HEAD"]).split("\0")) {
+    const m = entry.match(/^\d+ blob ([0-9a-f]+)\t(.*)$/s)
+    if (m && CODE.test(m[2]) && !NOT_CODE.test(m[2])) blobs.set(m[2], m[1])
+  }
+  if (!blobs.size) return blobs
   // `check-attr -z` answers path, attribute and value, each NUL-ended.
   const answer = git(
-    ["check-attr", "-z", "--stdin", "linguist-generated"],
-    `${tracked.join("\0")}\0`,
+    ["check-attr", "--source", "HEAD", "-z", "--stdin", "linguist-generated"],
+    `${[...blobs.keys()].join("\0")}\0`,
   ).split("\0")
-  const generated = new Set()
   for (let i = 0; i + 2 < answer.length; i += 3)
-    if (["set", "true"].includes(answer[i + 2])) generated.add(answer[i])
-  return tracked.filter(f => !generated.has(f))
+    if (["set", "true"].includes(answer[i + 2])) blobs.delete(answer[i])
+  return blobs
+}
+
+/** Write each file as HEAD has it under `dir`, one `cat-file --batch` call. */
+function writeTree(blobs, dir) {
+  const out = execFileSync("git", ["cat-file", "--batch"], {
+    input: `${[...blobs.values()].join("\n")}\n`,
+    maxBuffer: BUFFER,
+    stdio: ["pipe", "pipe", "ignore"],
+  })
+  let at = 0
+  for (const file of blobs.keys()) {
+    // Each answer is `<id> blob <size>\n<content>\n`.
+    const nl = out.indexOf(10, at)
+    const size = Number(out.toString("latin1", at, nl).split(" ")[2])
+    mkdirSync(dirname(join(dir, file)), { recursive: true })
+    writeFileSync(join(dir, file), out.subarray(nl + 1, nl + 1 + size))
+    at = nl + 1 + size + 1
+  }
 }
 
 /**
@@ -109,8 +137,11 @@ function addedLines(diff) {
   return added
 }
 
-/** jscpd's duplicates across `files`. Throws, with what it printed, if it fails. */
-function duplicates(files) {
+/**
+ * jscpd's duplicates across `files`, run in `cwd`. Throws, with what it
+ * printed, if it fails.
+ */
+function duplicates(files, cwd) {
   const out = mkdtempSync(join(tmpdir(), "copied-code-"))
   try {
     // An empty config, so the repo's own .jscpd.json is not read.
@@ -123,7 +154,7 @@ function duplicates(files) {
         ...["--config", config, "--reporters", "json", "--output", out],
         ...["--absolute", "--silent"],
       ],
-      { encoding: "utf8", maxBuffer: BUFFER },
+      { cwd, encoding: "utf8", maxBuffer: BUFFER },
     )
     if (run.error) throw new Error(run.error.message)
     if (run.status !== 0)
@@ -135,22 +166,46 @@ function duplicates(files) {
   }
 }
 
-const files = codeFiles()
+/** Each renamed file's base path, `new path → old path`. */
+function renames() {
+  const out = git([
+    ...["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff"],
+    ...["--name-status", "-z", "-M", "HEAD^1", "HEAD"],
+  ]).split("\0")
+  const was = new Map()
+  for (let i = 0; i < out.length; i++)
+    if (/^[RC]\d*$/.test(out[i])) {
+      was.set(out[i + 2], out[i + 1])
+      i += 2
+    } else i++
+  return was
+}
+
+/** Text with every whitespace character dropped. */
+const squash = text => text.replace(/\s+/g, "")
+
+const blobs = codeFiles()
+const files = [...blobs.keys()]
 if (!files.length) {
   console.log("No code files to check.")
   process.exit(0)
 }
+// Whitespace-blind, so a re-indented line is not an added one.
 const added = addedLines(
   git([
     ...["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff"],
-    ...["--unified=0", "-M", "HEAD^1", "HEAD"],
+    ...["--unified=0", "--ignore-all-space", "-M", "HEAD^1", "HEAD"],
   ]),
 )
+const was = renames()
 
+const root = realpathSync(mkdtempSync(join(tmpdir(), "copied-code-tree-")))
 let found
 try {
-  found = duplicates(files)
+  writeTree(blobs, root)
+  found = duplicates(files, root)
 } catch (e) {
+  rmSync(root, { recursive: true, force: true })
   console.log("::error::jscpd did not run, so no copied code was checked.")
   console.log(e.message)
   process.exit(1)
@@ -164,7 +219,6 @@ for (const file of files)
         `::error file=${file},line=${line}::A jscpd ignore marker hides this code from the copied-code check. Remove it.`,
       )
 
-const root = realpathSync(".")
 /** One side of a duplicate: where it is, and the share of it the PR adds. */
 const side = ({ name, start, end }) => {
   const path = relative(root, realpathSync(name)).split(sep).join("/")
@@ -174,20 +228,39 @@ const side = ({ name, start, end }) => {
     at: `${path}:${start}-${end}`,
     path,
     start,
+    end,
     share: mine / (end - start + 1),
   }
+}
+/**
+ * Whether this side's text, whitespace aside, was already in its file on the
+ * base: a block re-indented or re-wrapped by hand or by a formatter.
+ */
+function onBase({ path, start, end }) {
+  let base
+  try {
+    base = git(["show", `HEAD^1:${was.get(path) ?? path}`])
+  } catch {
+    return false
+  }
+  const text = readFileSync(join(root, path), "utf8")
+    .split("\n")
+    .slice(start - 1, end)
+    .join("\n")
+  return squash(base).includes(squash(text))
 }
 for (const d of found) {
   // The side the pull request added more of leads. A tie keeps jscpd's order.
   const [copy, other] = [side(d.firstFile), side(d.secondFile)].sort(
     (a, b) => b.share - a.share,
   )
-  if (copy.share >= 0.5)
+  if (copy.share >= 0.5 && !onBase(copy))
     errors.push(
       `::error file=${copy.path},line=${copy.start}::${copy.at} copies ${other.at}. Use the one that is there, or move the shared part to one place both import.`,
     )
 }
 
+rmSync(root, { recursive: true, force: true })
 for (const e of errors) console.log(e)
 if (errors.length) process.exit(1)
 console.log(

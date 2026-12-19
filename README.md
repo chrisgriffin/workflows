@@ -439,10 +439,12 @@ jobs:
   keeping its slot text.
 - `.github/actions/copied-code` — the copied-code check, run by
   `_reusable-node-ci.yml` on a pull request: `check-copies.mjs` runs jscpd
-  over the code files git tracks and fails a copy when at least half the
-  lines of one side are lines the pull request adds, naming both places. A
-  copy already on the base branch passes, with an edit inside it or a moved
-  file too. Code is `.js .mjs .cjs .jsx .ts .tsx .css .scss .sh .zsh .py`
+  over the code files `HEAD` tracks, as `HEAD` has them (so whatever the
+  repo's gate did to the working tree first changes nothing), and fails a
+  copy when at least half the lines of one side are lines the pull request
+  adds, whitespace aside, naming both places. A copy already on the base
+  branch passes, with an edit inside it, a moved file or a re-indented or
+  re-wrapped block too. Code is `.js .mjs .cjs .jsx .ts .tsx .css .scss .sh .zsh .py`
   outside `specs/`, `.specify/`, `fixtures/`, `__snapshots__/` and
   `public/`, less `*.d.ts`, `*.min.*` and a file `.gitattributes` marks
   `linguist-generated`. Nothing else in a repo loosens it: its own

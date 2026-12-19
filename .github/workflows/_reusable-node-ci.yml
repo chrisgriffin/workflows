@@ -418,8 +418,9 @@ jobs:
         run: npx --yes knip@6.46.1
 
       # jscpd finds the copies, and only the ones this pull request adds
-      # fail, read off the same HEAD^1 diff `scope` uses. The check is the
-      # copied-code action's file, which the runner downloads.
+      # fail, read off the same HEAD^1 diff `scope` uses. It reads the files
+      # from HEAD, never the working tree the repo's gate may have changed.
+      # The check is the copied-code action's file, which the runner downloads.
       - name: Copied code
         if: inputs.jscpd && github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'
         uses: chrisgriffin/workflows/.github/actions/copied-code@develop
