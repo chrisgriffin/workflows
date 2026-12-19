@@ -296,6 +296,14 @@ echo ${draft}
       "app-id": "${{ secrets.LOOP_APP_ID }}",
       "private-key": "${{ secrets.LOOP_APP_PRIVATE_KEY }}",
       owner: "${{ github.repository_owner }}",
+      // #165: named, so a wider App grant never reaches the gate's token.
+      "permission-actions": "write",
+      "permission-checks": "read",
+      "permission-contents": "write",
+      "permission-issues": "write",
+      "permission-pull-requests": "write",
+      "permission-statuses": "write",
+      "permission-workflows": "write",
     })
     expect(warn.if).toBe("steps.prs.outputs.prs != '' && env.LOOP_APP_ID == ''")
     expect(warn.run).toMatch(/^echo "::warning::.*LOOP_APP_ID/)
