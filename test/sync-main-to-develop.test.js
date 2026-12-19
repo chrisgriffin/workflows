@@ -196,6 +196,14 @@ const ghCalls = log => {
 // under `bash -e`, and `develop` silently stayed a release behind `main`
 // until the next release PR proposed a version BELOW the published one.
 describe("a refused push to develop opens a PR instead of failing (ops#523)", () => {
+  // A refused push of a clean merge: the step succeeds, and what it asked gh.
+  const refusedSyncPr = () => {
+    const { work } = makeRepos({ refuseDevelop: true })
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+    return ghCalls(shim.log)
+  }
+
   it("pushes directly when the ruleset allows it", () => {
     const { origin, work } = makeRepos({ refuseDevelop: false })
     const shim = ghShim()
@@ -237,11 +245,7 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
   })
 
   it("the PR says the merge is clean, so a reviewer does not hunt for conflict markers", () => {
-    const { work } = makeRepos({ refuseDevelop: true })
-    const shim = ghShim()
-    expect(runStep({ work, shim }).status).toBe(0)
-
-    const calls = ghCalls(shim.log)
+    const calls = refusedSyncPr()
     expect(calls).toMatch(/clean/i)
     // The conflict PR's wording must NOT be reused here — it tells the
     // reviewer to resolve markers that do not exist.
@@ -260,10 +264,7 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
   // workflows#148, ops#3246: the merge lane merges a clean sync; it asks
   // Chris for nothing.
   it("asks Chris for nothing: no reviewer, and the body says the lane merges it", () => {
-    const { work } = makeRepos({ refuseDevelop: true })
-    const shim = ghShim()
-    expect(runStep({ work, shim }).status).toBe(0)
-    const calls = ghCalls(shim.log)
+    const calls = refusedSyncPr()
     expect(calls).not.toContain("--add-reviewer")
     expect(calls).toMatch(/merge lane merges it/)
     expect(calls).not.toMatch(/human merge|bypass actor/i)

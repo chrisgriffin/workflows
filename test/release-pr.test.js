@@ -13,15 +13,9 @@ const { spawnSync } = require("child_process")
 const { join } = require("path")
 const os = require("os")
 const yaml = require("js-yaml")
+const { readWorkflow } = require("./workflow-file")
 
-const WORKFLOW = join(
-  __dirname,
-  "..",
-  ".github",
-  "workflows",
-  "_reusable-release-pr.yml",
-)
-const text = readFileSync(WORKFLOW, "utf8")
+const { text } = readWorkflow("_reusable-release-pr.yml")
 
 const commands = text
   .split("\n")
@@ -482,19 +476,10 @@ function calculateNextVersionScript() {
 }
 
 /**
- * `history` entries are commit messages ("subject" or "subject\n\nbody"), or
- * `{ tag }` to tag the commit before them.
+ * A git runner in `repo`, isolated from the machine's own git config (no
+ * signing, no hooks path), and that isolated `env` for the step under test.
  */
-function runStep(history, { version = "1.2.3", releaseAs = "" } = {}) {
-  const dir = mkdtempSync(join(os.tmpdir(), "release-pr-step-"))
-  const repo = join(dir, "repo")
-  mkdirSync(repo)
-  writeFileSync(
-    join(repo, "package.json"),
-    JSON.stringify({ name: "stub-target", version }),
-  )
-
-  // Isolated from the machine's own git config: no signing, no hooks path.
+function isolatedGit(repo) {
   const env = {
     ...process.env,
     GIT_CONFIG_GLOBAL: "/dev/null",
@@ -508,6 +493,23 @@ function runStep(history, { version = "1.2.3", releaseAs = "" } = {}) {
     const r = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" })
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
   }
+  return { env, git }
+}
+
+/**
+ * `history` entries are commit messages ("subject" or "subject\n\nbody"), or
+ * `{ tag }` to tag the commit before them.
+ */
+function runStep(history, { version = "1.2.3", releaseAs = "" } = {}) {
+  const dir = mkdtempSync(join(os.tmpdir(), "release-pr-step-"))
+  const repo = join(dir, "repo")
+  mkdirSync(repo)
+  writeFileSync(
+    join(repo, "package.json"),
+    JSON.stringify({ name: "stub-target", version }),
+  )
+
+  const { env, git } = isolatedGit(repo)
   git("init", "-q")
   git("add", "package.json")
   git("commit", "-q", "-m", "chore: init")
@@ -937,19 +939,7 @@ gh() {
 
 function run(extra = "") {
   const repo = mkdtempSync(join(os.tmpdir(), "release-pr-dup-"))
-  const env = {
-    ...process.env,
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_AUTHOR_NAME: "t",
-    GIT_AUTHOR_EMAIL: "t@example.com",
-    GIT_COMMITTER_NAME: "t",
-    GIT_COMMITTER_EMAIL: "t@example.com",
-  }
-  const git = (...args) => {
-    const r = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" })
-    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
-  }
+  const { env, git } = isolatedGit(repo)
   const commit = msg => git("commit", "-q", "--allow-empty", "-m", msg)
   const merge = (branch, msg) => {
     git("checkout", "-q", "-b", branch)

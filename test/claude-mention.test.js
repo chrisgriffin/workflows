@@ -7,21 +7,10 @@
  * that safe. The responder it dispatches to (mention.yml in chrisgriffin/ops)
  * pins its own half there, including the ⏳ text both sides agree on.
  */
-const { readFileSync, writeFileSync, mkdtempSync, chmodSync } = require("fs")
-const { spawnSync } = require("child_process")
-const { join } = require("path")
-const os = require("os")
-const yaml = require("js-yaml")
+const { readWorkflow } = require("./workflow-file")
+const { runWithStubGh } = require("./stub-gh")
 
-const WORKFLOW = join(
-  __dirname,
-  "..",
-  ".github",
-  "workflows",
-  "_reusable-claude-mention.yml",
-)
-const text = readFileSync(WORKFLOW, "utf8")
-const doc = yaml.load(text)
+const { text, doc } = readWorkflow("_reusable-claude-mention.yml")
 const step = name => text.split(`- name: ${name}`)[1].split("- name:")[0]
 
 const jobsSection = text.split(/\njobs:\n/)[1]
@@ -444,33 +433,13 @@ describe("the groom dispatch", () => {
   )
   const steps = doc.jobs.dispatch.steps.map(s => s.name)
 
-  function run({ token, ghExit = 0, ghOut = "" }) {
-    const dir = mkdtempSync(join(os.tmpdir(), "groom-"))
-    const calls = join(dir, "calls")
-    writeFileSync(calls, "")
-    const gh = join(dir, "gh")
-    writeFileSync(
-      gh,
-      `#!/usr/bin/env bash\necho "$*" >> "${calls}"\nprintf '%s\\n' ${JSON.stringify(ghOut)} >&2\nexit ${ghExit}\n`,
+  const run = ({ token, ghExit = 0, ghOut = "" }) => {
+    const r = runWithStubGh(
+      groom.run,
+      { GH_TOKEN: token, TARGET: "token-atlas", ISSUE: "42" },
+      { otherwise: { exit: ghExit, out: ghOut } },
     )
-    chmodSync(gh, 0o755)
-    // #90 retries a 5xx; a no-op `sleep` keeps the backoff out of the test.
-    writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\nexit 0\n")
-    chmodSync(join(dir, "sleep"), 0o755)
-    const r = spawnSync("bash", ["-c", groom.run], {
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        GH_TOKEN: token,
-        TARGET: "token-atlas",
-        ISSUE: "42",
-      },
-      encoding: "utf8",
-    })
-    return {
-      status: r.status,
-      out: r.stdout + r.stderr,
-      calls: readFileSync(calls, "utf8").trim(),
-    }
+    return { ...r, calls: r.calls.join("\n") }
   }
 
   it("runs after the mention dispatch even when that failed: !cancelled(), not success()", () => {
@@ -496,7 +465,20 @@ describe("the groom dispatch", () => {
     expect(r.out).not.toMatch(/::(warning|error)::/)
   })
 
-  // A 404 on the workflow URL is #85's case, in groom-dispatch-access.test.js.
+  // #85: GitHub answers a token that cannot see chrisgriffin/ops with a 404
+  // on the workflow URL, the same answer it once gave for a groom-on-open.yml
+  // not yet deployed, so no 404 may warn and pass.
+  it("#85 a 404 on the groom-on-open.yml URL (a token that cannot see the operator) fails the step with no warning", () => {
+    const r = run({
+      token: "t",
+      ghExit: 1,
+      ghOut:
+        "HTTP 404: Not Found (https://api.github.com/repos/chrisgriffin/ops/actions/workflows/groom-on-open.yml)",
+    })
+    expect(r.status).not.toBe(0)
+    expect(r.out).not.toMatch(/::warning::/)
+  })
+
   it.each([
     "could not find any workflows named groom-on-open.yml",
     "workflow groom-on-open.yml not found on the default branch",
