@@ -3,7 +3,7 @@
  *
  * `_reusable-node-ci.yml` — every target's CI gate. Its per-repo parts are
  * inputs (`claude_md_budget`, `docs_owed`, `rules_scan`, `docs_only_paths`,
- * `knip`). The
+ * `knip`, `jscpd`). The
  * scope step (docs-only or the full gate, ops#976) is shell that decides
  * something, and runs here as the runner would run it, against trees built
  * in tmp; the CLAUDE.md budget and the docs/ standard are the repo-standard
@@ -121,6 +121,40 @@ describe("the Knip step (workflows#73)", () => {
 
   it("runs after install, so Knip sees node_modules", () => {
     expect(steps.indexOf(knip)).toBeGreaterThan(
+      steps.indexOf(stepNamed("Install dependencies")),
+    )
+  })
+})
+
+// workflows#169 — the copied-code check fails only a copy the pull request
+// adds, so it is on for every caller by default. The check itself is the
+// copied-code action's, run in test/copied-code.test.js.
+describe("the Copied code step (workflows#169)", () => {
+  const copied = stepNamed("Copied code")
+
+  it("is an optional boolean input that defaults to true", () => {
+    expect(doc.on.workflow_call.inputs.jscpd).toMatchObject({
+      required: false,
+      type: "boolean",
+      default: true,
+    })
+  })
+
+  it("calls the copied-code action at develop, nothing pasted", () => {
+    expect(copied.uses).toBe(
+      "chrisgriffin/workflows/.github/actions/copied-code@develop",
+    )
+    expect(copied.run).toBeUndefined()
+  })
+
+  it("runs on a pull request unless the caller turned it off or the change is docs-only or unrelated", () => {
+    expect(copied.if).toBe(
+      "inputs.jscpd && github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'",
+    )
+  })
+
+  it("runs after install, so npx is the one the job set up", () => {
+    expect(steps.indexOf(copied)).toBeGreaterThan(
       steps.indexOf(stepNamed("Install dependencies")),
     )
   })
