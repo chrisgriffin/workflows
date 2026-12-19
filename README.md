@@ -78,12 +78,16 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   below), `enforce_stubs` (`false`: the stub check only warns; `true` fails
   the gate on it), `knip` (`false`; `true` runs Knip, pinned
   to one version, so unused code fails the PR: set it in the PR that clears
-  the repo's findings, with real entry points declared in its `knip.json`).
+  the repo's findings, with real entry points declared in its `knip.json`),
+  `jscpd` (`true`: on a pull request, a copy of code the PR adds fails, and
+  a copy already on the base branch never does, so no repo clears its
+  findings first; pass `false` on a job to drop it there).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
   `GITHUB_TOKEN`). A finished run starts the caller's Evaluator gate itself
   (`workflow_run`), so this body sends nothing anywhere.
 - The `CLAUDE.md` budget, the `docs/` check and the stub check are the
-  `repo-standard` action's (§ Composite actions).
+  `repo-standard` action's, and the copied-code check is the `copied-code`
+  action's (§ Composite actions).
 - **Every workflow file is a stub.** The fleet's features (CI, releases,
   publishing, deploy previews, Pages, snapshots) are bodies here, switched on
   by a stub and configured by inputs, so every job in the caller's
@@ -433,6 +437,18 @@ jobs:
   pasted into a body. `node .github/actions/repo-standard/sync-docs.mjs
 <checkout> <doc>...` lays the templates a repo owes into its checkout,
   keeping its slot text.
+- `.github/actions/copied-code` — the copied-code check, run by
+  `_reusable-node-ci.yml` on a pull request: `check-copies.mjs` runs jscpd
+  over the code files git tracks and fails a copy when at least half the
+  lines of one side are lines the pull request adds, naming both places. A
+  copy already on the base branch passes, with an edit inside it or a moved
+  file too. Code is `.js .mjs .cjs .jsx .ts .tsx .css .scss .sh .zsh .py`
+  outside `specs/`, `.specify/`, `fixtures/`, `__snapshots__/` and
+  `public/`, less `*.d.ts`, `*.min.*` and a file `.gitattributes` marks
+  `linguist-generated`. Nothing else in a repo loosens it: its own
+  `.jscpd.json` is not read, and an added line with a jscpd ignore marker
+  fails. The script is the one place jscpd's version is written (`JSCPD`),
+  and `package.json` installs the same one for the tests.
 - `.github/actions/npm-publish` — the fleet's one `npm publish`, skipping a
   version the registry already has; the release body's publish and its
   `republish` retry both call it.
@@ -474,7 +490,7 @@ each change.
 `js-yaml` and runs the shell that decides something the way the runner would
 (`bash -e`, the step's own `env:` names) against throwaway git repos and
 fixtures: the CI gate's scope, the repo standard's budget, docs check and
-docs sync, the gate's PR resolution and push fan-out, the release PR's
+docs sync, the copied-code check, the gate's PR resolution and push fan-out, the release PR's
 version bump, PR list and changelog splice, the release's changelog cut and
 Marketplace publish and read-back, the sync's refused-push fallback, the mention
 hook's guard.
