@@ -9,7 +9,7 @@ name: (reusable) Evaluator Gate
 #   pull_request       a PR event                            that PR
 #   workflow_dispatch  a Routine's answer, the clock         input `pr`
 #   workflow_run       a finished CI run                     its PR
-#   issue_comment      the owner's `/autofix` or `/ci-here`  that PR
+#   issue_comment      the owner's `/autofix` or `/ci`       that PR
 #   push               a push to the PRs' base               every open PR on it
 #
 # The `gate` job resolves the event's PRs and runs the gate script through
@@ -88,7 +88,7 @@ jobs:
     # Routine's answer, the deadline clock, or the fan-out below); a
     # finished CI run of exactly one same-repo PR (one naming several goes
     # to the fan-out); the repo owner's `/autofix` on a PR, or his
-    # `/ci-here`, which lifts the gate's hold on a PR that edits a CI file
+    # `/ci`, which lifts the gate's hold on a PR that edits a CI file
     # (workflows#177).
     # A loop comment edit is no longer an event: a Routine answers with a
     # dispatch. The gate's own writes use GITHUB_TOKEN, whose events start
