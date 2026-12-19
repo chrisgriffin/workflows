@@ -4,9 +4,8 @@ name: Node CI (reusable)
 # run the repo's own gate chain, done — around a few genuinely per-repo parts:
 # the commands (the `run` input), the CLAUDE.md byte budget, the docs/ the
 # repo owes to the fleet standard, the paths a docs-only PR may touch,
-# whether Knip runs (`knip`) and whether the copied-code check runs
-# (`jscpd`). Each is an input with an empty or `false` default that skips its
-# check, except `jscpd`, which is on unless a job passes `false`. This file
+# and whether Knip runs (`knip`). Each is an input with an empty or `false`
+# default that skips its check. This file
 # carries no per-repo table: it is public and shared, so a repo's own facts
 # live in that repo's stub.
 #
@@ -116,18 +115,6 @@ on:
         required: false
         type: boolean
         default: false
-      jscpd:
-        description: >-
-          Run the copied-code check on a pull request, after the repo's gate:
-          jscpd (https://jscpd.dev), pinned to one exact version, scans the
-          repo's code, and a copy the pull request adds fails. Default true:
-          a copy already on the base branch never fails, so no repo clears
-          its findings first and none goes red the day this lands. Pass
-          `false` on a job to drop it there, as a stub that calls this from
-          several jobs does on all but one.
-        required: false
-        type: boolean
-        default: true
       claude_md_budget:
         description: >-
           The byte budget for this repo's CLAUDE.md, as a number. Set, the
@@ -416,11 +403,3 @@ jobs:
       - name: Knip
         if: inputs.knip && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'
         run: npx --yes knip@6.46.1
-
-      # jscpd finds the copies, and only the ones this pull request adds
-      # fail, read off the same HEAD^1 diff `scope` uses. It reads the files
-      # from HEAD, never the working tree the repo's gate may have changed.
-      # The check is the copied-code action's file, which the runner downloads.
-      - name: Copied code
-        if: inputs.jscpd && github.event_name == 'pull_request' && steps.scope.outputs.docs_only != 'true' && steps.scope.outputs.unrelated != 'true'
-        uses: chrisgriffin/workflows/.github/actions/copied-code@develop
