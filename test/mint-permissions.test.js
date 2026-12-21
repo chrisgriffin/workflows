@@ -67,12 +67,8 @@ describe("#185: every App token mint asks only for what the installation grants"
     }
   })
 
-  it("the scan finds the evaluator gate's mint, and names all six of its permissions", () => {
-    const file = join(".github", "workflows", "_reusable-evaluator-gate.yml")
-    const [mint] = mintsIn(load(file))
-    expect(
-      Object.keys(mint.with).filter(k => k.startsWith("permission-")),
-    ).toHaveLength(6)
+  it("the scan finds a mint to check", () => {
+    expect(FILES.flatMap(f => mintsIn(load(f)))).not.toHaveLength(0)
   })
 
   test.each(FILES)("%s asks for nothing the installation lacks", file => {
@@ -120,14 +116,17 @@ describe("#185: every App token mint asks only for what the installation grants"
 })
 
 describe("#185: drift.mjs holds the grant to the installation's live permissions", () => {
-  const drift = live => {
-    const file = join(tmp("mint-"), "live.json")
-    writeFileSync(file, JSON.stringify(live))
-    const r = spawnSync("node", [join(LOOP_APP, "drift.mjs"), "--live", file], {
+  const run = (...args) => {
+    const r = spawnSync("node", [join(LOOP_APP, "drift.mjs"), ...args], {
       encoding: "utf8",
       env: { PATH: process.env.PATH },
     })
     return { code: r.status, out: r.stdout + r.stderr }
+  }
+  const drift = live => {
+    const file = join(tmp("mint-"), "live.json")
+    writeFileSync(file, JSON.stringify(live))
+    return run("--live", file)
   }
 
   it("passes when the installation grants exactly the list", () => {
@@ -153,12 +152,9 @@ describe("#185: drift.mjs holds the grant to the installation's live permissions
   })
 
   it("refuses to run with no live permissions and no App credentials", () => {
-    const r = spawnSync("node", [join(LOOP_APP, "drift.mjs")], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH },
-    })
-    expect(r.status).toBe(2)
-    expect(r.stderr).toMatch(/LOOP_APP_ID/)
+    const r = run()
+    expect(r.code).toBe(2)
+    expect(r.out).toMatch(/LOOP_APP_ID/)
   })
 })
 

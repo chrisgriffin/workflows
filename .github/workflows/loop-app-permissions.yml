@@ -1,10 +1,7 @@
 name: loop-app-permissions
 
-# #185: holds .github/loop-app/permissions.json, the loop App installation's
-# grant that test/mint-permissions.test.js checks every App token mint
-# against, to the installation's live permissions. A mint naming anything the
-# installation lacks is refused whole, so a drift either way fails here,
-# naming the difference. Daily, and by hand.
+# #185: fails when the loop App installation's live permissions differ from
+# .github/loop-app/permissions.json (README § This repo's own workflows).
 
 on:
   schedule:
