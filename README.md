@@ -471,7 +471,9 @@ less actionlint.
 signs the loop App's JWT (`LOOP_APP_ID`, `LOOP_APP_PRIVATE_KEY`) and fails,
 naming each difference, when the installation's live permissions differ from
 `.github/loop-app/permissions.json`, the one written record of what the
-installation grants (#185). `package.json` carries the test suite's dev dependencies and
+installation grants (#185). On a PR the job skips a fork, and the step that
+holds the key runs the base branch's `drift.mjs`, reading the PR's list only
+as data (`--list`). `package.json` carries the test suite's dev dependencies and
 [chrisgriffin/config](https://github.com/chrisgriffin/config) at `#v1`:
 Prettier reads its config (`"prettier": "@chrisgriffin/config/prettier"`)
 and `eslint.config.mjs` spreads its ESLint base first. `specs/` holds the spec, plan and tasks behind

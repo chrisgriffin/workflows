@@ -5,7 +5,8 @@ name: loop-app-permissions
 
 on:
   # A PR that widens the list and a mint together passes the scan; this
-  # holds it to the live grant before it merges. A fork PR gets no secrets.
+  # holds it to the live grant before it merges. A fork PR gets no secrets,
+  # so the job skips it.
   pull_request:
     paths:
       - .github/loop-app/**
@@ -21,10 +22,18 @@ permissions:
 jobs:
   drift:
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
+      # The App key never runs a PR's code: the script is the base branch's,
+      # and the PR's permissions.json is only read as data.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: base
           persist-credentials: false
       # The runner's own Node: the script needs no install.
       - name: Compare the list with the installation's live permissions
@@ -32,4 +41,9 @@ jobs:
           LOOP_APP_ID: ${{ secrets.LOOP_APP_ID }}
           LOOP_APP_PRIVATE_KEY: ${{ secrets.LOOP_APP_PRIVATE_KEY }}
           OWNER: ${{ github.repository_owner }}
-        run: node .github/loop-app/drift.mjs
+        run: |
+          if [ ! -f base/.github/loop-app/drift.mjs ]; then
+            echo "::notice::The base branch has no drift.mjs yet; the scheduled run checks once it merges."
+            exit 0
+          fi
+          node base/.github/loop-app/drift.mjs --list .github/loop-app/permissions.json

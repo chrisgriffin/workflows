@@ -39,6 +39,10 @@ function mintFindings(file, doc, grant) {
       .flatMap(([input, level]) => {
         const name = input.slice("permission-".length).replaceAll("-", "_")
         const granted = grant[name]
+        if (!LEVELS.includes(level))
+          return [
+            `${file}: ${input}: ${level} — not a level GitHub grants (${LEVELS.join(", ")})`,
+          ]
         if (granted && LEVELS.indexOf(level) <= LEVELS.indexOf(granted))
           return []
         return [
@@ -113,6 +117,28 @@ describe("#185: every App token mint asks only for what the installation grants"
       "a/action.yml: permission-pull-requests: write — the installation grants pull_requests: read",
     ])
   })
+
+  // Review of #186: an unknown level indexes -1 and passed every grant.
+  test.each(["Write", "${{ inputs.level }}", "none"])(
+    "names a level GitHub does not grant: %s",
+    level => {
+      const doc = {
+        jobs: {
+          j: {
+            steps: [
+              {
+                uses: "actions/create-github-app-token@abc",
+                with: { "permission-contents": level },
+              },
+            ],
+          },
+        },
+      }
+      expect(mintFindings("x.yml", doc, { contents: "admin" })).toEqual([
+        `x.yml: permission-contents: ${level} — not a level GitHub grants (read, write, admin)`,
+      ])
+    },
+  )
 })
 
 describe("#185: drift.mjs holds the grant to the installation's live permissions", () => {
@@ -151,6 +177,20 @@ describe("#185: drift.mjs holds the grant to the installation's live permissions
     )
   })
 
+  it("reads the list from --list, as data, when given one", () => {
+    const dir = tmp("mint-")
+    writeFileSync(join(dir, "list.json"), JSON.stringify({ contents: "read" }))
+    writeFileSync(join(dir, "live.json"), JSON.stringify({ contents: "read" }))
+    const r = run(
+      "--list",
+      join(dir, "list.json"),
+      "--live",
+      join(dir, "live.json"),
+    )
+    expect(r.out).toMatch(/ match /)
+    expect(r.code).toBe(0)
+  })
+
   it("refuses to run with no live permissions and no App credentials", () => {
     const r = run()
     expect(r.code).toBe(2)
@@ -181,10 +221,26 @@ describe("#185: loop-app-permissions.yml runs the drift check on a schedule, by 
     ])
   })
 
-  it("runs drift.mjs with the App's two secrets by name", () => {
+  // Review of #186: a fork PR gets no secrets, so the job skips there.
+  it("skips a fork PR", () => {
+    expect(doc.jobs.drift.if).toBe(
+      "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
+    )
+  })
+
+  // Review of #186: the step holding the App key runs the base branch's
+  // drift.mjs, and reads the PR's permissions.json only as data.
+  it("runs the base branch's drift.mjs with the App's two secrets by name", () => {
     const steps = doc.jobs.drift.steps
+    const base = steps.find(s => s.with?.path === "base")
+    expect(base.with.ref).toBe(
+      "${{ github.event.pull_request.base.sha || github.sha }}",
+    )
     const run = steps.find(s => String(s.run ?? "").includes("drift.mjs"))
-    expect(run.run.trim()).toBe("node .github/loop-app/drift.mjs")
+    expect(run.run).toContain(
+      "node base/.github/loop-app/drift.mjs --list .github/loop-app/permissions.json",
+    )
+    expect(run.run).not.toMatch(/node \.github\/loop-app\/drift\.mjs/)
     expect(run.env).toEqual({
       LOOP_APP_ID: "${{ secrets.LOOP_APP_ID }}",
       LOOP_APP_PRIVATE_KEY: "${{ secrets.LOOP_APP_PRIVATE_KEY }}",

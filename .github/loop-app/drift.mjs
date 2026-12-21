@@ -3,15 +3,12 @@
 // once, to the installation's live permissions. Exit 1 names each
 // difference; 2 is a usage error. With `--live <file>` it reads them from a
 // file; otherwise it signs the App's JWT and asks GitHub for OWNER's
-// installation, the one the mints take (`owner:`).
-//   node drift.mjs [--live <file>]
+// installation, the one the mints take (`owner:`). `--list <file>` reads
+// the list from a file, so a PR's list is data to the base branch's script.
+//   node drift.mjs [--list <file>] [--live <file>]
 import { createSign } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
-
-const LIST = JSON.parse(
-  readFileSync(new URL("permissions.json", import.meta.url), "utf8"),
-)
 
 /** One line per permission the list and the live grant disagree on. Pure. */
 function driftFindings(list, live) {
@@ -64,7 +61,15 @@ async function livePermissions() {
   return (await res.json()).permissions
 }
 
-const { values } = parseArgs({ options: { live: { type: "string" } } })
+const { values } = parseArgs({
+  options: { list: { type: "string" }, live: { type: "string" } },
+})
+const LIST = JSON.parse(
+  readFileSync(
+    values.list ?? new URL("permissions.json", import.meta.url),
+    "utf8",
+  ),
+)
 const live = values.live
   ? JSON.parse(readFileSync(values.live, "utf8"))
   : await livePermissions()

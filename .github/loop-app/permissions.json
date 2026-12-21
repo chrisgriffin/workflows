@@ -1,5 +1,6 @@
 {
   "actions": "write",
+  "administration": "write",
   "checks": "read",
   "contents": "write",
   "issues": "write",
