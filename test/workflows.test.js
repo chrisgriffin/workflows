@@ -140,11 +140,12 @@ echo ${draft}
     )
   })
 
-  it("acts on exactly the four PR-naming events, and a loop comment edit is none of them", () => {
+  it("acts on exactly the PR-naming events, and a loop comment edit is none of them", () => {
     const events = [...cond.matchAll(/github\.event_name == '([a-z_]+)'/g)].map(
       m => m[1],
     )
     expect(events).toEqual([
+      "pull_request_target",
       "pull_request",
       "workflow_dispatch",
       "workflow_run",
@@ -158,7 +159,7 @@ echo ${draft}
     // converted_to_draft runs the gate's draft branch, which sets the
     // status to pending (ops#1579).
     expect(cond).toMatch(
-      /github\.event_name == 'pull_request' &&\s*\(github\.event\.pull_request\.draft == false \|\|\s*github\.event\.action == 'converted_to_draft'\)/,
+      /^\(\(github\.event_name == 'pull_request_target' \|\|\s*github\.event_name == 'pull_request'\) &&\s*\(github\.event\.pull_request\.draft == false \|\|\s*github\.event\.action == 'converted_to_draft'\)/,
     )
     expect(cond.match(/draft == false/g)).toHaveLength(1)
     expect(cond.match(/converted_to_draft/g)).toHaveLength(1)
@@ -212,6 +213,7 @@ echo ${draft}
   })
 
   it.each([
+    ["pull_request_target", { PR_NUMBER: "12" }, "12"],
     ["pull_request", { PR_NUMBER: "12" }, "12"],
     ["workflow_dispatch", { DISPATCH_PR: "34" }, "34"],
     ["workflow_run", { RUN_PRS: "5" }, "5"],
@@ -273,6 +275,7 @@ echo ${draft}
 
   it("only a finished run reads the PR: its other events name a PR whose draft state the job's `if` already checked", () => {
     for (const [event, env] of [
+      ["pull_request_target", { PR_NUMBER: "12" }],
       ["pull_request", { PR_NUMBER: "12" }],
       ["workflow_dispatch", { DISPATCH_PR: "34" }],
       ["issue_comment", { ISSUE_NUMBER: "78" }],
@@ -553,9 +556,12 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
         target ? `$1      TARGET_TOKEN: \${{ secrets.${target} }}\n` : "$1",
       )
 
+  // chrisgriffin/ops#3433: GitHub runs no `pull_request` workflow on a PR
+  // that conflicts, so the stub takes the event that runs either way, and
+  // never both: each PR event would start two gates.
   it("listens on the five events and no other, with no loop comment edit", () => {
     expect(stub.on).toEqual({
-      pull_request: {
+      pull_request_target: {
         types: [
           "opened",
           "reopened",
@@ -578,6 +584,13 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
       issue_comment: { types: ["created"] },
       push: { branches: ["develop"] },
     })
+  })
+
+  it("ops#3433 the privileged event checks out nothing: no job of the gate's body uses actions/checkout", () => {
+    const { jobs } = load("_reusable-evaluator-gate.yml")
+    for (const { steps } of Object.values(jobs))
+      for (const step of steps)
+        expect(step.uses ?? "").not.toMatch(/^actions\/checkout@/)
   })
 
   it("names this repo's CI workflow as the finished run", () => {

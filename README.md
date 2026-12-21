@@ -117,8 +117,9 @@ jobs:
 Runs the gate script out of the operator repo for the PRs an event names; it
 writes the required `Evaluator` commit status and starts the Evaluator or
 Autofix routine when a PR owes a run. Five events and no other: a
-`pull_request` (from this repo, never a `release/` head, a draft only on
-`converted_to_draft`), a `workflow_dispatch` naming `pr` (a Routine's answer,
+`pull_request_target` (from this repo, never a `release/` head, a draft only on
+`converted_to_draft`; not `pull_request`, which GitHub never runs on a PR that
+conflicts, chrisgriffin/ops#3433), a `workflow_dispatch` naming `pr` (a Routine's answer,
 the deadline clock), a finished CI run (`workflow_run`), the owner's
 `/autofix` comment on a PR, and a `push` to the PRs' base, after which the
 `fan-out` job dispatches the stub once for each open PR on that base. The
