@@ -6,11 +6,17 @@ name: (reusable) Evaluator Gate
 # The PR review loop's entry in each repo (chrisgriffin/ops#1164, ADR-017).
 # Five events run it, and nothing else (the plan's part 5, ops#3015):
 #
-#   pull_request       a PR event                            that PR
+#   pull_request_target  a PR event                          that PR
 #   workflow_dispatch  a Routine's answer, the clock         input `pr`
 #   workflow_run       a finished CI run                     its PR
 #   issue_comment      the owner's `/autofix` or `/ci`       that PR
 #   push               a push to the PRs' base               every open PR on it
+#
+# GitHub runs no `pull_request` workflow on a PR that conflicts with its base,
+# so the stub takes `pull_request_target` (#183). That event
+# holds the repo's secrets on a fork's PR too: the `gate` job skips a fork, and
+# nothing here checks out or runs a PR's code. `pull_request` is accepted until
+# every caller's stub has moved; a stub lists one of the two, never both.
 #
 # The `gate` job resolves the event's PRs and runs the gate script through
 # the pr-loop-gate action with them as GATE_PRS; the script reads each PR's
@@ -100,11 +106,12 @@ jobs:
     # A release head never wakes the gate (ops#1372): the Release PR job
     # posts its Evaluator status as it pushes release/next.
     #
-    # A pull request from a FORK is skipped, not failed: its run has no
-    # secrets and a read-only token, so the gate could neither read the
-    # script nor write the status, and a red job would block the PR under a
-    # ruleset that requires this check. GitHub lists no fork PR in a
-    # finished run's `pull_requests`, so that event skips it too.
+    # A pull request from a FORK is skipped, and this is a security boundary:
+    # under `pull_request_target` its run holds the caller's secrets and a
+    # write token, so the same-repo test below keeps both away from it. Never
+    # loosen it. A skipped job passes, so a ruleset that requires this check
+    # does not block the PR. GitHub lists no fork PR in a finished run's
+    # `pull_requests`, so that event skips it too.
     #
     # A draft's own events are skipped too (workflows#48): a parked draft
     # spends nothing, and `ready_for_review`, which every stub subscribes to,
@@ -115,7 +122,8 @@ jobs:
     # its `ci` job skipped), so the resolve step reads the PR and gates no
     # draft; the fan-out leaves drafts out the same way.
     if: >-
-      (github.event_name == 'pull_request' &&
+      ((github.event_name == 'pull_request_target' ||
+      github.event_name == 'pull_request') &&
       (github.event.pull_request.draft == false ||
       github.event.action == 'converted_to_draft') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -177,7 +185,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           case "$EVENT" in
-            pull_request) pr="$PR_NUMBER" ;;
+            pull_request_target | pull_request) pr="$PR_NUMBER" ;;
             workflow_dispatch) pr="$DISPATCH_PR" ;;
             workflow_run) pr="$RUN_PRS" ;;
             issue_comment) pr="$ISSUE_NUMBER" ;;
