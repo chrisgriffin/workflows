@@ -1,0 +1,31 @@
+name: loop-app-permissions
+
+# #185: holds .github/loop-app/permissions.json, the loop App installation's
+# grant that test/mint-permissions.test.js checks every App token mint
+# against, to the installation's live permissions. A mint naming anything the
+# installation lacks is refused whole, so a drift either way fails here,
+# naming the difference. Daily, and by hand.
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # The runner's own Node: the script needs no install.
+      - name: Compare the list with the installation's live permissions
+        env:
+          LOOP_APP_ID: ${{ secrets.LOOP_APP_ID }}
+          LOOP_APP_PRIVATE_KEY: ${{ secrets.LOOP_APP_PRIVATE_KEY }}
+          REPO: ${{ github.repository }}
+        run: node .github/loop-app/drift.mjs

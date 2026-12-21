@@ -807,6 +807,8 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
       "build-check.yml",
       "claude-mention.yml",
       "evaluator-gate.yml",
+      // #185: holds the loop App's listed grant to the live one.
+      "loop-app-permissions.yml",
     ])
     expect(() => readFileSync(join(ROOT, "CHANGELOG.md"))).toThrow()
   })

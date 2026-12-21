@@ -1,0 +1,9 @@
+{
+  "actions": "write",
+  "checks": "read",
+  "contents": "write",
+  "issues": "write",
+  "metadata": "read",
+  "pull_requests": "write",
+  "statuses": "write"
+}
