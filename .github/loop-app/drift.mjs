@@ -2,8 +2,8 @@
 // #185: holds permissions.json, the loop App installation's grant written
 // once, to the installation's live permissions. Exit 1 names each
 // difference; 2 is a usage error. With `--live <file>` it reads them from a
-// file; otherwise it signs the App's JWT and asks GitHub for REPO's
-// installation.
+// file; otherwise it signs the App's JWT and asks GitHub for OWNER's
+// installation, the one the mints take (`owner:`).
 //   node drift.mjs [--live <file>]
 import { createSign } from "node:crypto"
 import { readFileSync } from "node:fs"
@@ -37,21 +37,28 @@ function appJwt(appId, key) {
 }
 
 async function livePermissions() {
-  const { LOOP_APP_ID: id, LOOP_APP_PRIVATE_KEY: key, REPO: repo } = process.env
-  if (!id || !key || !repo) {
+  const {
+    LOOP_APP_ID: id,
+    LOOP_APP_PRIVATE_KEY: key,
+    OWNER: owner,
+  } = process.env
+  if (!id || !key || !owner) {
     console.error(
-      "drift.mjs: set LOOP_APP_ID, LOOP_APP_PRIVATE_KEY and REPO, or pass --live <file>",
+      "drift.mjs: set LOOP_APP_ID, LOOP_APP_PRIVATE_KEY and OWNER, or pass --live <file>",
     )
     process.exit(2)
   }
-  const res = await fetch(`https://api.github.com/repos/${repo}/installation`, {
-    headers: {
-      Authorization: `Bearer ${appJwt(id, key)}`,
-      Accept: "application/vnd.github+json",
+  const res = await fetch(
+    `https://api.github.com/users/${owner}/installation`,
+    {
+      headers: {
+        Authorization: `Bearer ${appJwt(id, key)}`,
+        Accept: "application/vnd.github+json",
+      },
     },
-  })
+  )
   if (!res.ok) {
-    console.error(`drift.mjs: GET /repos/${repo}/installation: ${res.status}`)
+    console.error(`drift.mjs: GET /users/${owner}/installation: ${res.status}`)
     process.exit(1)
   }
   return (await res.json()).permissions

@@ -158,16 +158,27 @@ describe("#185: drift.mjs holds the grant to the installation's live permissions
   })
 })
 
-describe("#185: loop-app-permissions.yml runs the drift check on a schedule and by hand", () => {
+describe("#185: loop-app-permissions.yml runs the drift check on a schedule, by hand, and on a PR that changes the grant or a mint", () => {
   const { doc } = readWorkflow("loop-app-permissions.yml")
 
   it("is scheduled and dispatchable, and reads nothing it can write", () => {
     expect(Object.keys(doc.on).sort()).toEqual([
+      "pull_request",
       "schedule",
       "workflow_dispatch",
     ])
     expect(doc.on.schedule).toHaveLength(1)
     expect(doc.permissions).toEqual({ contents: "read" })
+  })
+
+  // Review of #185: a PR that widens the list and the mint together passes
+  // the scan, so the PR itself runs the drift check against the live grant.
+  it("runs on a PR that changes the grant or any mint's file", () => {
+    expect(doc.on.pull_request.paths).toEqual([
+      ".github/loop-app/**",
+      ".github/workflows/**",
+      ".github/actions/**",
+    ])
   })
 
   it("runs drift.mjs with the App's two secrets by name", () => {
@@ -177,7 +188,7 @@ describe("#185: loop-app-permissions.yml runs the drift check on a schedule and 
     expect(run.env).toEqual({
       LOOP_APP_ID: "${{ secrets.LOOP_APP_ID }}",
       LOOP_APP_PRIVATE_KEY: "${{ secrets.LOOP_APP_PRIVATE_KEY }}",
-      REPO: "${{ github.repository }}",
+      OWNER: "${{ github.repository_owner }}",
     })
   })
 })

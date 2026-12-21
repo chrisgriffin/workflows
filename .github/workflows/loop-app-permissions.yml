@@ -4,6 +4,13 @@ name: loop-app-permissions
 # .github/loop-app/permissions.json (README § This repo's own workflows).
 
 on:
+  # A PR that widens the list and a mint together passes the scan; this
+  # holds it to the live grant before it merges. A fork PR gets no secrets.
+  pull_request:
+    paths:
+      - .github/loop-app/**
+      - .github/workflows/**
+      - .github/actions/**
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
@@ -24,5 +31,5 @@ jobs:
         env:
           LOOP_APP_ID: ${{ secrets.LOOP_APP_ID }}
           LOOP_APP_PRIVATE_KEY: ${{ secrets.LOOP_APP_PRIVATE_KEY }}
-          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
         run: node .github/loop-app/drift.mjs

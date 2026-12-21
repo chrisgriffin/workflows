@@ -466,7 +466,8 @@ runs `npm run format:check` and `npm run lint`, and runs `npm test`
 (§ Tests); a plain job rather than a call of `_reusable-node-ci.yml`, since
 that body is one of the files under test. `npm run verify` is the same chain
 less actionlint.
-`loop-app-permissions.yml` runs daily and by hand: `.github/loop-app/drift.mjs`
+`loop-app-permissions.yml` runs daily, by hand, and on a PR that touches
+`.github/loop-app/`, a workflow or an action: `.github/loop-app/drift.mjs`
 signs the loop App's JWT (`LOOP_APP_ID`, `LOOP_APP_PRIVATE_KEY`) and fails,
 naming each difference, when the installation's live permissions differ from
 `.github/loop-app/permissions.json`, the one written record of what the
