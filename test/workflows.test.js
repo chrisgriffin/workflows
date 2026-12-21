@@ -321,14 +321,6 @@ echo ${draft}
     expect(warn.run).toMatch(/^echo "::warning::.*LOOP_APP_ID/)
   })
 
-  // The App's installation grants no `workflows`, and GitHub refuses a mint
-  // that asks for any permission the installation lacks, so naming it failed
-  // the gate in every calling repo.
-  it("#167: the mint asks for no workflows permission, which the loop App's installation does not grant", () => {
-    const [, mint] = gate.jobs.gate.steps
-    expect(mint.with).not.toHaveProperty("permission-workflows")
-  })
-
   it("reads every event field as env, never interpolated into the shell", () => {
     expect(resolve.run).not.toMatch(/\$\{\{/)
     expect(resolve.env).toEqual({
@@ -807,6 +799,8 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
       "build-check.yml",
       "claude-mention.yml",
       "evaluator-gate.yml",
+      // #185: holds the loop App's listed grant to the live one.
+      "loop-app-permissions.yml",
     ])
     expect(() => readFileSync(join(ROOT, "CHANGELOG.md"))).toThrow()
   })

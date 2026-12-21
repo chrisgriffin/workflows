@@ -465,7 +465,15 @@ against the published checksum, lints every workflow here with shellcheck,
 runs `npm run format:check` and `npm run lint`, and runs `npm test`
 (§ Tests); a plain job rather than a call of `_reusable-node-ci.yml`, since
 that body is one of the files under test. `npm run verify` is the same chain
-less actionlint. `package.json` carries the test suite's dev dependencies and
+less actionlint.
+`loop-app-permissions.yml` runs daily, by hand, and on a PR that touches
+`.github/loop-app/`, a workflow or an action: `.github/loop-app/drift.mjs`
+signs the loop App's JWT (`LOOP_APP_ID`, `LOOP_APP_PRIVATE_KEY`) and fails,
+naming each difference, when the installation's live permissions differ from
+`.github/loop-app/permissions.json`, the one written record of what the
+installation grants (#185). On a PR the job skips a fork, and the step that
+holds the key runs the base branch's `drift.mjs`, reading the PR's list only
+as data (`--list`). `package.json` carries the test suite's dev dependencies and
 [chrisgriffin/config](https://github.com/chrisgriffin/config) at `#v1`:
 Prettier reads its config (`"prettier": "@chrisgriffin/config/prettier"`)
 and `eslint.config.mjs` spreads its ESLint base first. `specs/` holds the spec, plan and tasks behind
@@ -482,6 +490,10 @@ version bump, PR list and changelog splice, the release's changelog cut and
 Marketplace publish and read-back, the sync's refused-push fallback, the mention
 hook's guard.
 `test/tmp.js` is the tmp-directory helper the CI gate suite imports.
+`test/mint-permissions.test.js` fails on any `permission-*` input of an
+`actions/create-github-app-token` step, in a workflow or an action, that
+`.github/loop-app/permissions.json` does not grant at that level, naming the
+file and the permission: GitHub refuses such a mint whole, in every caller.
 `test/workflows.test.js` pins what every file here follows: `workflow_call`
 only, secrets declared by name, a timeout on every job, a full commit SHA on
 every GitHub-owned action, nothing under `chrisgriffin/ops/.github`.

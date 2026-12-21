@@ -222,8 +222,8 @@ jobs:
           private-key: ${{ secrets.LOOP_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           # Named (#165): an unnamed mint takes every permission the App holds.
-          # No workflows (#167): the installation does not grant it, and a mint
-          # that asks for a permission the installation lacks is refused whole.
+          # Only what .github/loop-app/permissions.json grants (#167, #185): a
+          # mint that asks for a permission the installation lacks is refused whole.
           permission-actions: write
           permission-checks: read
           permission-contents: write
