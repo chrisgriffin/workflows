@@ -13,7 +13,7 @@ name: (reusable) Evaluator Gate
 #   push               a push to the PRs' base               every open PR on it
 #
 # GitHub runs no `pull_request` workflow on a PR that conflicts with its base,
-# so the stub takes `pull_request_target` (chrisgriffin/ops#3433). That event
+# so the stub takes `pull_request_target` (#183). That event
 # holds the repo's secrets on a fork's PR too: the `gate` job skips a fork, and
 # nothing here checks out or runs a PR's code. `pull_request` is accepted until
 # every caller's stub has moved; a stub lists one of the two, never both.
@@ -106,11 +106,12 @@ jobs:
     # A release head never wakes the gate (ops#1372): the Release PR job
     # posts its Evaluator status as it pushes release/next.
     #
-    # A pull request from a FORK is skipped, not failed: its run has no
-    # secrets and a read-only token, so the gate could neither read the
-    # script nor write the status, and a red job would block the PR under a
-    # ruleset that requires this check. GitHub lists no fork PR in a
-    # finished run's `pull_requests`, so that event skips it too.
+    # A pull request from a FORK is skipped, and this is a security boundary:
+    # under `pull_request_target` its run holds the caller's secrets and a
+    # write token, so the same-repo test below keeps both away from it. Never
+    # loosen it. A skipped job passes, so a ruleset that requires this check
+    # does not block the PR. GitHub lists no fork PR in a finished run's
+    # `pull_requests`, so that event skips it too.
     #
     # A draft's own events are skipped too (workflows#48): a parked draft
     # spends nothing, and `ready_for_review`, which every stub subscribes to,

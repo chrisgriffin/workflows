@@ -119,13 +119,13 @@ writes the required `Evaluator` commit status and starts the Evaluator or
 Autofix routine when a PR owes a run. Five events and no other: a
 `pull_request_target` (from this repo, never a `release/` head, a draft only on
 `converted_to_draft`; not `pull_request`, which GitHub never runs on a PR that
-conflicts, chrisgriffin/ops#3433), a `workflow_dispatch` naming `pr` (a Routine's answer,
-the deadline clock), a finished CI run (`workflow_run`), the owner's
-`/autofix` comment on a PR, and a `push` to the PRs' base, after which the
-`fan-out` job dispatches the stub once for each open PR on that base. The
-`gate` job hands the script the PRs as `GATE_PRS`. A pull request from a fork
-is skipped, never failed. A PR's runs never overlap: a second one waits for
-the first, so it sees the first's replies
+conflicts, [#183](https://github.com/chrisgriffin/workflows/issues/183)), a
+`workflow_dispatch` naming `pr` (a Routine's answer, the deadline clock), a
+finished CI run (`workflow_run`), the owner's `/autofix` comment on a PR, and a
+`push` to the PRs' base, after which the `fan-out` job dispatches the stub once
+for each open PR on that base. The `gate` job hands the script the PRs as
+`GATE_PRS`. A pull request from a fork is skipped, never failed. A PR's runs
+never overlap: a second one waits for the first, so it sees the first's replies
 ([#42](https://github.com/chrisgriffin/workflows/issues/42)), and the group
 queues up to 100 waiting runs, first in first out
 ([#66](https://github.com/chrisgriffin/workflows/issues/66)).

@@ -556,7 +556,7 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
         target ? `$1      TARGET_TOKEN: \${{ secrets.${target} }}\n` : "$1",
       )
 
-  // chrisgriffin/ops#3433: GitHub runs no `pull_request` workflow on a PR
+  // #183: GitHub runs no `pull_request` workflow on a PR
   // that conflicts, so the stub takes the event that runs either way, and
   // never both: each PR event would start two gates.
   it("listens on the five events and no other, with no loop comment edit", () => {
@@ -586,7 +586,7 @@ describe("evaluator-gate.yml — the stub every caller carries", () => {
     })
   })
 
-  it("ops#3433 the privileged event checks out nothing: no job of the gate's body uses actions/checkout", () => {
+  it("#183 the privileged event checks out nothing: no job of the gate's body uses actions/checkout", () => {
     const { jobs } = load("_reusable-evaluator-gate.yml")
     for (const { steps } of Object.values(jobs))
       for (const step of steps)
