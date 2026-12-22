@@ -25,28 +25,15 @@ actions at `develop`, so a tag pinned nothing but the YAML around them. A PR
 here is therefore a whole change: it is live the moment it merges.
 
 `v1` stays where the last release left it (`v1.10.0`), and no caller names
-it, so nothing here keeps a path for a `v1` body: no event fallback in the
-gate and no sweep dispatch.
+it, so nothing here keeps a path for a `v1` body: no sweep dispatch.
 
 ### The stubs every caller carries
 
-`.github/workflows/evaluator-gate.yml` is the gate stub every repo carries,
-byte for byte but for two lines that are the repo's own. The operator's
-registry generates each repo's copy from this file:
+The PR loop's gate is no stub: the loop's GitHub App receives every repo's
+events on its webhook and posts the required `Evaluator` status
+([#187](https://github.com/chrisgriffin/workflows/issues/187)).
 
-- `workflows: [build]` lists the `name:` of each of the repo's CI workflows
-  (`build` here).
-- A repo whose gate replies with a `cgio-agent` token adds
-  `TARGET_TOKEN: ${{ secrets.<its secret> }}` as the last line under
-  `secrets:`, at the same indent; this repo passes none, because its
-  `RELEASE_PR_TOKEN` holds the owner's token until
-  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it (the
-  gate's section below). The body prefers the App's token over it.
-
-It passes the two fire tokens and the loop's GitHub App (`LOOP_APP_ID`,
-`LOOP_APP_PRIVATE_KEY`): the body mints the App's token from them (#137).
-
-Every other stub calls its body at `develop` and passes by name only the
+Every stub calls its body at `develop` and passes by name only the
 secrets that body declares (each body's section below): a name it does not
 declare fails the run at startup with zero jobs.
 
@@ -80,8 +67,8 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
   to one version, so unused code fails the PR: set it in the PR that clears
   the repo's findings, with real entry points declared in its `knip.json`).
 - Secrets: `NODE_AUTH_TOKEN` (optional, for a private registry; falls back to
-  `GITHUB_TOKEN`). A finished run starts the caller's Evaluator gate itself
-  (`workflow_run`), so this body sends nothing anywhere.
+  `GITHUB_TOKEN`). A finished run reaches the loop App's webhook, which gates
+  the PR, so this body sends nothing anywhere.
 - The `CLAUDE.md` budget, the `docs/` check and the stub check are the
   `repo-standard` action's (§ Composite actions). The check for copied code
   is not here: the fleet's operator runs it once per pull request when it
@@ -111,42 +98,6 @@ jobs:
       docs_owed: adr-index architecture releasing testing
       docs_only_paths: docs/** .claude/** .github/CODEOWNERS
 ```
-
-## `_reusable-evaluator-gate.yml` — the PR review loop's entry
-
-Runs the gate script out of the operator repo for the PRs an event names; it
-writes the required `Evaluator` commit status and starts the Evaluator or
-Autofix routine when a PR owes a run. Five events and no other: a
-`pull_request_target` (from this repo, never a `release/` head, a draft only on
-`converted_to_draft`; not `pull_request`, which GitHub never runs on a PR that
-conflicts, [#183](https://github.com/chrisgriffin/workflows/issues/183)), a
-`workflow_dispatch` naming `pr` (a Routine's answer, the deadline clock), a
-finished CI run (`workflow_run`), the owner's `/autofix` comment on a PR, and a
-`push` to the PRs' base, after which the `fan-out` job dispatches the stub once
-for each open PR on that base. The `gate` job hands the script the PRs as
-`GATE_PRS`. A pull request from a fork is skipped, never failed. A PR's runs
-never overlap: a second one waits for the first, so it sees the first's replies
-([#42](https://github.com/chrisgriffin/workflows/issues/42)), and the group
-queues up to 100 waiting runs, first in first out
-([#66](https://github.com/chrisgriffin/workflows/issues/66)).
-
-- Inputs: none.
-- Secrets: `EVALUATOR_FIRE_TOKEN`, `AUTOFIX_FIRE_TOKEN`, `OPS_GH_TOKEN` (reads
-  the gate script out of the operator repo, and the script starts its sweep
-  for the PR's event with it, #59; `TARGET_TOKEN` in ops itself),
-  and, optionally, `TARGET_TOKEN`: a `cgio-agent` PAT the gate replies on
-  inline finding threads and resolves them with (ops#1919). Without it the
-  thread stays open. Never pass an owner's token there: the gate would not
-  know its reply as its own and would post it again on every run, and each
-  reply would wake the `@claude` responder. A stub passes the repo's
-  `RELEASE_PR_TOKEN` under that key only where that secret holds the
-  `cgio-agent` token; here and in token-atlas it holds the owner's until
-  [#21](https://github.com/chrisgriffin/workflows/issues/21) resets it, so
-  leave the line out there until then.
-- The stub, `.github/workflows/evaluator-gate.yml` (§ The stubs every caller
-  carries), grants `actions: write` (the fan-out's dispatches),
-  `contents: read`, `issues: write`, `pull-requests: write` and
-  `statuses: write`, and listens on the five events.
 
 ## `_reusable-claude-mention.yml` — the `@claude` responder
 
@@ -199,7 +150,8 @@ and lists the shipping PRs.
   when it is above the commit bump, and a malformed value fails the run.
   Leave it or delete it after the release ships; a value not above the
   current version is ignored.
-- The stub grants `contents: write`, `pull-requests: write`, `statuses: write`.
+- The stub grants `contents: write` and `pull-requests: write`. The release PR's
+  `Evaluator` status is the loop App's, like every other PR's.
 
 ```yaml
 jobs:
@@ -207,7 +159,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      statuses: write
     uses: chrisgriffin/workflows/.github/workflows/_reusable-release-pr.yml@develop
     secrets:
       RELEASE_PR_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
@@ -449,15 +400,11 @@ jobs:
   `marketplace` runs it before its `npx` (workflows#151). A job step that runs
   no such install (`release-pr`'s tool install and `npm version`, `release`'s
   `npm publish`) uses the npm setup-node brought.
-- `.github/actions/pr-loop-gate` — checks the gate script out of
-  the operator repo at `develop` with `ops-token` and runs it with the PRs in
-  `prs` as `GATE_PRS`; used by the Evaluator gate.
 
 ## This repo's own workflows
 
 The stubs every target carries, calling the bodies above at `develop` so this
-repo is gated by what it ships: `evaluator-gate.yml`, `claude-mention.yml`
-(`target: workflows`) and `build-check.yml`; no release flow (§ Versions).
+repo is gated by what it ships: `claude-mention.yml` (`target: workflows`) and `build-check.yml`; no release flow (§ Versions).
 `build-check.yml` is a plain
 job named `build / ci` (the check every target's ruleset requires; a plain
 job's check-run is its job name alone), that downloads an exact `actionlint` release, checks its sha256
@@ -465,15 +412,7 @@ against the published checksum, lints every workflow here with shellcheck,
 runs `npm run format:check` and `npm run lint`, and runs `npm test`
 (§ Tests); a plain job rather than a call of `_reusable-node-ci.yml`, since
 that body is one of the files under test. `npm run verify` is the same chain
-less actionlint.
-`loop-app-permissions.yml` runs daily, by hand, and on a PR that touches
-`.github/loop-app/`, a workflow or an action: `.github/loop-app/drift.mjs`
-signs the loop App's JWT (`LOOP_APP_ID`, `LOOP_APP_PRIVATE_KEY`) and fails,
-naming each difference, when the installation's live permissions differ from
-`.github/loop-app/permissions.json`, the one written record of what the
-installation grants (#185). On a PR the job skips a fork, and the step that
-holds the key runs the base branch's `drift.mjs`, reading the PR's list only
-as data (`--list`). `package.json` carries the test suite's dev dependencies and
+less actionlint. `package.json` carries the test suite's dev dependencies and
 [chrisgriffin/config](https://github.com/chrisgriffin/config) at `#v1`:
 Prettier reads its config (`"prettier": "@chrisgriffin/config/prettier"`)
 and `eslint.config.mjs` spreads its ESLint base first. `specs/` holds the spec, plan and tasks behind
@@ -485,15 +424,11 @@ each change.
 `js-yaml` and runs the shell that decides something the way the runner would
 (`bash -e`, the step's own `env:` names) against throwaway git repos and
 fixtures: the CI gate's scope, the repo standard's budget, docs check and
-docs sync, the gate's PR resolution and push fan-out, the release PR's
+docs sync, the release PR's
 version bump, PR list and changelog splice, the release's changelog cut and
 Marketplace publish and read-back, the sync's refused-push fallback, the mention
 hook's guard.
 `test/tmp.js` is the tmp-directory helper the CI gate suite imports.
-`test/mint-permissions.test.js` fails on any `permission-*` input of an
-`actions/create-github-app-token` step, in a workflow or an action, that
-`.github/loop-app/permissions.json` does not grant at that level, naming the
-file and the permission: GitHub refuses such a mint whole, in every caller.
 `test/workflows.test.js` pins what every file here follows: `workflow_call`
 only, secrets declared by name, a timeout on every job, a full commit SHA on
 every GitHub-owned action, nothing under `chrisgriffin/ops/.github`.

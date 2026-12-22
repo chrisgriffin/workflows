@@ -97,10 +97,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  # The release PR's Evaluator status, posted by the last release step
-  # (ops#1372).
-  # Every caller's stub grants it; a reusable asking for more fails at start.
-  statuses: write
 
 # No group before this fix: a burst of merges to develop queued one full run
 # per push, each paying the same ~2-4min npm ci + changelog-tooling install
@@ -524,7 +520,6 @@ jobs:
           done
 
       - name: Build release branch
-        id: build
         if: steps.in-sync.outputs.skip != 'true' && steps.version.outputs.skip != 'true'
         env:
           NEXT: ${{ steps.version.outputs.next }}
@@ -619,7 +614,6 @@ jobs:
           # which is what makes the PR's checks fire.
           AUTH=$(printf 'x-access-token:%s' "$RELEASE_PR_TOKEN" | base64 | tr -d '\n')
           git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin "$BRANCH" --force
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Create or update release PR
         if: steps.in-sync.outputs.skip != 'true' && steps.version.outputs.skip != 'true'
@@ -808,24 +802,3 @@ jobs:
               fi
             fi
           fi
-
-      # The release PR's required Evaluator check (ops#1372). The gate used to
-      # wake on every push to release/next just to post this; it now skips
-      # release heads (_reusable-evaluator-gate.yml) and this job, already
-      # running, posts it. The last release step, on the sha it pushed: a
-      # failure anywhere above leaves the check expected and this run red,
-      # never a stale success. GITHUB_TOKEN, the identity the gate posts with: the release
-      # PAT cannot write statuses (403, 2026-10-07). Same context and words as
-      # the gate's phaseOf, so nothing a reader sees changes.
-      - name: Post the release PR's Evaluator status
-        if: steps.in-sync.outputs.skip != 'true' && steps.version.outputs.skip != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ steps.build.outputs.sha }}
-        run: |
-          set -euo pipefail
-          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
-            -f state=success \
-            -f context=Evaluator \
-            -f "description=Release or promotion PR — not graded" >/dev/null
-          echo "Evaluator: success on $SHA"
