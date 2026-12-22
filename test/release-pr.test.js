@@ -51,17 +51,14 @@ describe("_reusable-release-pr.yml — authenticates with RELEASE_PR_TOKEN, not 
   it("the checkout and the gh CLI both use the fallback chain", () => {
     expect(text).toMatch(new RegExp(`^ +token: ${token}$`, "m"))
     expect(text).toMatch(new RegExp(`^ +GH_TOKEN: ${token}$`, "m"))
-    // GITHUB_TOKEN never pushes or opens the PR (its events trigger no
-    // checks); its one use is the Evaluator status step (ops#1372), which
-    // the release PAT cannot write.
+    // GITHUB_TOKEN never pushes or opens the PR: its events trigger no
+    // checks.
     const uses = yaml
       .load(text)
       .jobs["release-pr"].steps.filter(s =>
         JSON.stringify(s).includes("github.token"),
       )
-    expect(uses.map(s => s.name)).toEqual([
-      "Post the release PR's Evaluator status",
-    ])
+    expect(uses).toEqual([])
   })
 })
 
@@ -819,11 +816,9 @@ describe("_reusable-release-pr.yml — the extra_build_gate_command hook", () =>
   })
 })
 
-// ops#1372: release PRs open as drafts, and the Release PR job posts the
-// release PR's Evaluator status itself so the gate never wakes for one. A
-// merge into develop starts nothing here: the gate's own push event gates
-// every open PR on that base (_reusable-evaluator-gate.yml).
-describe("_reusable-release-pr.yml — draft, own Evaluator check (ops#1372)", () => {
+// Release PRs open as drafts. The loop App's webhook gates the release
+// head and posts its required Evaluator status, so this body posts none.
+describe("_reusable-release-pr.yml — draft, no Evaluator status of its own", () => {
   const wf = yaml.load(text)
   const job = wf.jobs["release-pr"]
   const steps = job.steps
@@ -834,18 +829,9 @@ describe("_reusable-release-pr.yml — draft, own Evaluator check (ops#1372)", (
     expect(commands).not.toMatch(/gh pr ready --undo/)
   })
 
-  it("posts the Evaluator status on the pushed head with GITHUB_TOKEN, last of the release steps", () => {
-    expect(wf.permissions.statuses).toBe("write")
-    const last = steps.at(-1)
-    expect(last.env.GH_TOKEN).toBe("${{ github.token }}")
-    expect(last.env.SHA).toBe("${{ steps.build.outputs.sha }}")
-    expect(last.run).toMatch(/statuses\/\$SHA/)
-    expect(last.run).toMatch(/context=Evaluator/)
-    expect(last.run).toMatch(/Release or promotion PR — not graded/)
-    expect(last.if).toMatch(/steps\.in-sync\.outputs\.skip != 'true'/)
-    const build = steps.find(s => s.name === "Build release branch")
-    expect(build.id).toBe("build")
-    expect(build.run).toMatch(/sha=\$\(git rev-parse HEAD\)/)
+  it("posts no Evaluator status and asks for no statuses permission", () => {
+    expect(wf.permissions.statuses).toBeUndefined()
+    expect(text).not.toMatch(/context=Evaluator|\/statuses\//)
   })
 
   it("sends ops nothing: no sweep dispatch, no ops token", () => {

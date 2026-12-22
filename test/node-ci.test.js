@@ -70,9 +70,8 @@ describe("the inputs that replaced the per-repo tables", () => {
   })
 })
 
-// A finished CI run starts the Evaluator gate in the caller itself
-// (`workflow_run`, _reusable-evaluator-gate.yml), so this body sends no
-// signal of its own anywhere.
+// A finished CI run reaches the loop App's webhook, which gates the PR, so
+// this body sends no signal of its own anywhere.
 describe("one job", () => {
   it("is ci alone, sending nothing to ops", () => {
     expect(Object.keys(doc.jobs)).toEqual(["ci"])

@@ -62,7 +62,7 @@ describe(".github/CODEOWNERS", () => {
 
   it("accepts a literal file or directory path", () => {
     expect(notLiteral("/.github/CODEOWNERS")).toBe(false)
-    expect(notLiteral("/.github/actions/pr-loop-gate/")).toBe(false)
+    expect(notLiteral("/.github/actions/setup-npm/")).toBe(false)
   })
 
   it("gives every rule to @chrisgriffin alone", () => {
@@ -83,16 +83,6 @@ describe(".github/CODEOWNERS", () => {
 
   it("lists itself, so narrowing it further needs the owner", () => {
     expect(RULES.map(r => r.pattern)).toContain("/.github/CODEOWNERS")
-  })
-
-  it("lists the gate's body, action and stub", () => {
-    expect(RULES.map(r => r.pattern)).toEqual(
-      expect.arrayContaining([
-        "/.github/workflows/_reusable-evaluator-gate.yml",
-        "/.github/actions/pr-loop-gate/",
-        "/.github/workflows/evaluator-gate.yml",
-      ]),
-    )
   })
 
   it("names only tracked paths, so a rename cannot drop a guard silently", () => {
