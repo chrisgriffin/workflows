@@ -221,6 +221,51 @@ describe("every runs-on job declares timeout-minutes (ops#450)", () => {
   })
 })
 
+// `ubuntu-slim` is one core at a third of the price, ends a job at 15 minutes
+// and has no browser or Docker. A body's runner is a choice, so each is named.
+describe("which jobs run on ubuntu-slim (#191)", () => {
+  const RELEASE_PR =
+    "${{ inputs.extra_build_command == '' && 'ubuntu-slim' || 'ubuntu-latest' }}"
+  const RUNNERS = {
+    "_reusable-claude-mention.yml › dispatch": "ubuntu-slim",
+    "_reusable-create-github-release.yml › marketplace": "ubuntu-latest",
+    "_reusable-create-github-release.yml › release": "ubuntu-latest",
+    "_reusable-create-github-release.yml › republish": "ubuntu-latest",
+    "_reusable-deploy-pages.yml › build": "ubuntu-latest",
+    "_reusable-deploy-pages.yml › deploy": "ubuntu-latest",
+    "_reusable-deploy-preview.yml › preview": "ubuntu-slim",
+    "_reusable-metrics-snapshot.yml › snapshot": "ubuntu-latest",
+    "_reusable-node-ci.yml › ci": "ubuntu-latest",
+    "_reusable-release-pr.yml › release-pr": RELEASE_PR,
+    "_reusable-sync-main-to-develop.yml › sync": "ubuntu-slim",
+  }
+  const jobs = BODIES.flatMap(file =>
+    Object.entries(load(file).jobs).map(([name, job]) => [
+      `${file} › ${name}`,
+      job,
+    ]),
+  )
+
+  it("every body's job runs where the list says", () => {
+    expect(
+      Object.fromEntries(jobs.map(([name, job]) => [name, job["runs-on"]])),
+    ).toEqual(RUNNERS)
+  })
+
+  test.each(jobs.filter(([, job]) => job["runs-on"].includes("ubuntu-slim")))(
+    "%s ends before the runner's 15-minute limit",
+    (_, job) => {
+      expect(job["timeout-minutes"]).toBeLessThan(15)
+    },
+  )
+
+  it("an unset extra_build_command reads as '', the slim side", () => {
+    const { extra_build_command: input } = load("_reusable-release-pr.yml").on
+      .workflow_call.inputs
+    expect(input.default).toBe("")
+  })
+})
+
 // ops#1685 — every GitHub-owned action is pinned to a full commit SHA, with
 // the version it is in a trailing comment so a bump reads as one.
 describe("every GitHub-owned action is pinned to a full commit SHA", () => {

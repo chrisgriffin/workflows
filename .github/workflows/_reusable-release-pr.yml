@@ -111,7 +111,8 @@ jobs:
   release-pr:
     # No job-level `if` (ops#1372): `[skip-release]` is read by the in-sync
     # step (ops#649).
-    runs-on: ubuntu-latest
+    # The one-core runner has no browser, and a caller's build may need one.
+    runs-on: ${{ inputs.extra_build_command == '' && 'ubuntu-slim' || 'ubuntu-latest' }}
     # Every successful run finishes in under 3 minutes, including the
     # slowest caller's `extra_build_command` build. Without this, a hung
     # step runs to GitHub's 6-hour job ceiling before it is force-cancelled:
