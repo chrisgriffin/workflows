@@ -6,7 +6,8 @@
  * a no-op `sleep`) on PATH. One transient failure on a dispatch, a GitHub
  * server error or a transport error with no HTTP status, must not drop the
  * request: it is retried, and anything else still fails the step and names
- * the error.
+ * the error. #189 — the claim check before the groom dispatch, its script run
+ * with a fake `github` client.
  */
 const { readWorkflow } = require("./workflow-file")
 const { runWithStubGh } = require("./stub-gh")
@@ -141,5 +142,81 @@ describe("#90 the groom dispatch survives one transient error", () => {
     )
     expect(r.status).not.toBe(0)
     expect(r.calls).toEqual([GROOM_ARGS])
+  })
+})
+
+// #189: a session claims the issue it files within a second, so the hook
+// reads the issue again just before it sends a groom.
+describe("#189 no groom is sent for an issue already claimed", () => {
+  const check = step("Check the issue still waits for a groom")
+  const runCheck = async get => {
+    const out = {}
+    const said = []
+    const core = {
+      setOutput: (k, v) => (out[k] = v),
+      info: s => said.push(s),
+      warning: s => said.push(s),
+    }
+    const context = {
+      repo: { owner: "chrisgriffin", repo: "token-atlas" },
+      payload: { issue: { number: 42 } },
+    }
+    const github = { rest: { issues: { get } } }
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+    await new AsyncFunction("context", "core", "github", check.with.script)(
+      context,
+      core,
+      github,
+    )
+    return { held: out.held, said: said.join("\n") }
+  }
+  const issue = (over = {}) =>
+    jest.fn(async () => ({ data: { state: "open", assignees: [], ...over } }))
+
+  it("claimed by nobody: the groom is sent, read from the issue as it is now", async () => {
+    const get = issue()
+    expect((await runCheck(get)).held).toBe("false")
+    expect(get).toHaveBeenCalledWith({
+      owner: "chrisgriffin",
+      repo: "token-atlas",
+      issue_number: 42,
+    })
+  })
+
+  it("claimed by someone the loop does not know: the groom is sent", async () => {
+    const r = await runCheck(issue({ assignees: [{ login: "octocat" }] }))
+    expect(r.held).toBe("false")
+  })
+
+  it.each([
+    ["cgio-agent", { assignees: [{ login: "cgio-agent" }] }, /cgio-agent/],
+    ["the owner", { assignees: [{ login: "chrisgriffin" }] }, /chrisgriffin/],
+    ["nobody, but closed", { state: "closed" }, /closed/],
+  ])("claimed by %s: no groom, and the log says why", async (_l, over, why) => {
+    const r = await runCheck(issue(over))
+    expect(r.held).toBe("true")
+    expect(r.said).toMatch(why)
+  })
+
+  it("claimed or not, an issue that cannot be read is sent: the groom checks again", async () => {
+    const r = await runCheck(async () => {
+      throw new Error("HTTP 502")
+    })
+    expect(r.held).toBe("false")
+    expect(r.said).toMatch(/HTTP 502/)
+  })
+
+  it("only an issue the check found claimed is held back, a failed check never", () => {
+    expect(check.id).toBe("free")
+    // A read that hangs ends the step, not the job, so the groom is still sent.
+    expect(check["timeout-minutes"]).toBe(1)
+    expect(check.if).toBe(
+      "${{ !cancelled() && steps.detect.outputs.groom == 'true' }}",
+    )
+    expect(groom.if).toBe(
+      "${{ !cancelled() && steps.detect.outputs.groom == 'true' && steps.free.outputs.held != 'true' }}",
+    )
+    const names = doc.jobs.dispatch.steps.map(s => s.name)
+    expect(names.indexOf(check.name)).toBe(names.indexOf(groom.name) - 1)
   })
 })

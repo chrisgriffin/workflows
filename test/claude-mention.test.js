@@ -107,8 +107,8 @@ describe("the detect step", () => {
     const groom = doc.jobs.dispatch.steps.find(
       s => s.name === "Dispatch the groom",
     )
-    expect(groom.if).toBe(
-      "${{ !cancelled() && steps.detect.outputs.groom == 'true' }}",
+    expect(groom.if).toMatch(
+      /^\$\{\{ !cancelled\(\) && steps\.detect\.outputs\.groom == 'true' && /,
     )
     expect(groom.run).toMatch(
       /gh workflow run groom-on-open\.yml \\\n\s+--repo chrisgriffin\/ops \\\n\s+--ref develop/,
@@ -119,7 +119,7 @@ describe("the detect step", () => {
 
   it("logs a groom-only run as a groom, not as a skip", () => {
     expect(detect).toContain("} else if (!reply && groom) {")
-    expect(detect).toContain("grooming it only")
+    expect(detect).toContain("a groom only")
   })
 
   it("skips an owner's empty review and slash commands (the PR loop gate owns /autofix)", () => {

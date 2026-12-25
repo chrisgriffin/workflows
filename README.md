@@ -105,7 +105,9 @@ Posts a ⏳ placeholder and dispatches the reply to the operator for a real
 `@claude` mention by the repo's owner, a member or a collaborator, and for any
 comment or review the owner writes. Any issue opened by the owner, a member or
 a collaborator (cgio-agent included) also dispatches `groom-on-open.yml` on
-the operator, with the same secret; it posts no placeholder and gets no reply
+the operator, with the same secret, unless by then it is closed or assigned
+to cgio-agent or the owner
+([#189](https://github.com/chrisgriffin/workflows/issues/189)); it posts no placeholder and gets no reply
 unless it mentions `@claude`. A comment or review cgio-agent writes is
 answered only on a real `@claude` mention outside a blockquote, and never
 when it carries an HTML comment marker (`<!--`), which every comment the
