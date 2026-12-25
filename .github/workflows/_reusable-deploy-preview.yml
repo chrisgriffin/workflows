@@ -63,7 +63,7 @@ jobs:
       github.head_ref == 'release/next') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     # A build takes about 2 minutes and can queue behind another; a failed
     # one times the wait out.
     timeout-minutes: 8

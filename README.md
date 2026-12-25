@@ -141,7 +141,8 @@ and lists the shipping PRs.
   (all empty: no extra build artifact in the release commit), and
   `version_files` (empty: space-separated JSON files whose `"version"` value
   is set in place to the new version and committed with the release; a file
-  with no `"version"` fails the step; it installs nothing).
+  with no `"version"` fails the step; it installs nothing). A caller with an
+  `extra_build_command` runs on `ubuntu-latest`, any other on `ubuntu-slim`.
 - Secrets: `RELEASE_PR_TOKEN` (a PAT, so the PR's checks fire; its account
   also authors the release commit, and a token that cannot read `/user`, an
   App installation token like `GITHUB_TOKEN`, leaves `github-actions[bot]`)
