@@ -9,7 +9,8 @@ name: (reusable) Claude Mention
 # replaces with the reply, or with ❌. And it grooms: any issue opened by the
 # owner, a member or a collaborator (cgio-agent included) dispatches
 # groom-on-open.yml on the operator (ops#2639), with no placeholder and no
-# reply unless the issue also mentions `@claude`.
+# reply unless the issue also mentions `@claude`. One already claimed by
+# the time it sends is not groomed (#189).
 #
 # Nobody else gets a reply or a groom. The caller may be a public repo, and a mention
 # from a stranger would otherwise post a placeholder and start a Claude run
@@ -176,7 +177,8 @@ jobs:
               ? allowed && e !== 'issues' && !machine && isRealMention(unquoted)
               : allowed && (isRealMention(text) || owner)
             core.setOutput('reply', reply ? 'true' : 'false')
-            // Every opened issue is groomed (ops#2639), cgio-agent's included.
+            // Every opened issue may be groomed (ops#2639), cgio-agent's
+            // included; the check before the dispatch decides (#189).
             const groom = allowed && e === 'issues' && context.payload.action === 'opened'
             core.setOutput('groom', groom ? 'true' : 'false')
             if (!allowed) {
@@ -184,7 +186,7 @@ jobs:
             } else if (!reply && agent && machine && e !== 'issues') {
               core.info('A cgio-agent comment carrying a machine marker (<!--), so the operator wrote it — skipping.')
             } else if (!reply && groom) {
-              core.info('An opened issue with no reply owed — grooming it only, no placeholder.')
+              core.info('An opened issue with no reply owed — a groom only, no placeholder.')
             } else if (!reply) {
               core.info('Neither a real @claude mention, an owner comment nor an opened issue — skipping.')
             }
@@ -291,13 +293,46 @@ jobs:
           echo "Dispatched mention.yml to chrisgriffin/ops" \
                "(thread #$THREAD, kind $EVENT_KIND, actor $ACTOR)."
 
-      # An opened issue is groomed at once by the operator (ops#2639). Same
+      # #189: a session that files an issue claims it within a second, and
+      # this job sends about 12 seconds after the event, so the issue is read
+      # as it is now: one claimed, with the owner or closed needs no groom,
+      # and a groom run that only finds that out bills a minute. The groom
+      # makes the same check itself, for a claim that lands after this read,
+      # so a read that fails sends.
+      - name: Check the issue still waits for a groom
+        id: free
+        timeout-minutes: 1
+        if: ${{ !cancelled() && steps.detect.outputs.groom == 'true' }}
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const number = context.payload.issue.number
+            let why = null
+            try {
+              const { data } = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: number,
+              })
+              const holder = data.assignees
+                .map(a => a.login)
+                .find(l => l === 'cgio-agent' || l === owner)
+              if (data.state !== 'open') why = `it is ${data.state}`
+              else if (holder) why = `it is assigned to ${holder}`
+            } catch (err) {
+              core.warning(`Could not read issue #${number}, so its groom is sent: ${err.message}`)
+            }
+            if (why) core.info(`No groom of issue #${number}: ${why}.`)
+            core.setOutput('held', why ? 'true' : 'false')
+
+      # A free opened issue is groomed at once by the operator (ops#2639). Same
       # identifiers-only boundary; the operator reads the issue itself.
       # `!cancelled()`, not the implicit `success()`: an issue opened with
       # `@claude` is a reply and a groom, and a failed mention dispatch above
       # must not also lose the groom.
       - name: Dispatch the groom
-        if: ${{ !cancelled() && steps.detect.outputs.groom == 'true' }}
+        if: ${{ !cancelled() && steps.detect.outputs.groom == 'true' && steps.free.outputs.held != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
           TARGET: ${{ inputs.target }}
