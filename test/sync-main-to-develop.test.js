@@ -93,7 +93,11 @@ function mergeStep() {
  * actor, reproduced. Other refs (the sync/* branch) are accepted, exactly as
  * on a real repo where only `develop` and `main` are covered.
  */
-function makeRepos({ refuseDevelop, developEditsOtherHunk = false }) {
+function makeRepos({
+  refuseDevelop,
+  developEditsOtherHunk = false,
+  developEditsSameLine = false,
+}) {
   const origin = tmp("sync-origin-")
   git(origin, "init", "-q", "--bare", "-b", "develop")
 
@@ -124,6 +128,12 @@ function makeRepos({ refuseDevelop, developEditsOtherHunk = false }) {
     git(work, "push", "-q", origin, "develop")
   }
 
+  if (developEditsSameLine) {
+    writeFileSync(join(work, "package.json"), pkg("0.11.5", "x"))
+    git(work, "commit", "-qam", "fix: bump")
+    git(work, "push", "-q", origin, "develop")
+  }
+
   if (refuseDevelop) {
     const hook = join(origin, "hooks", "pre-receive")
     writeFileSync(
@@ -148,8 +158,12 @@ function makeRepos({ refuseDevelop, developEditsOtherHunk = false }) {
   return { origin, work }
 }
 
-/** A `gh` on PATH that records argv instead of calling GitHub. */
-function ghShim() {
+/**
+ * A `gh` on PATH that records argv instead of calling GitHub, and a `sleep`
+ * that waits for nothing: it runs `between`, what another pusher does to the
+ * origin between two rounds, and logs itself.
+ */
+function ghShim(between = "") {
   const dir = tmp("sync-gh-")
   const log = join(dir, "gh.log")
   writeFileSync(
@@ -157,7 +171,13 @@ function ghShim() {
     ["#!/bin/sh", `printf '%s\\n' "$*" >> "${log}"`, "exit 0"].join("\n"),
     { mode: 0o755 },
   )
-  return { dir, log }
+  const naps = join(dir, "naps.log")
+  writeFileSync(
+    join(dir, "sleep"),
+    ["#!/bin/sh", `echo nap >> "${naps}"`, between, "exit 0"].join("\n"),
+    { mode: 0o755 },
+  )
+  return { dir, log, naps }
 }
 
 function runStep({ work, shim }) {
@@ -196,13 +216,22 @@ const ghCalls = log => {
 // under `bash -e`, and `develop` silently stayed a release behind `main`
 // until the next release PR proposed a version BELOW the published one.
 describe("a refused push to develop opens a PR instead of failing (ops#523)", () => {
-  // A refused push of a clean merge: the step succeeds, and what it asked gh.
-  const refusedSyncPr = () => {
-    const { work } = makeRepos({ refuseDevelop: true })
+  // One clean merge whose every push is refused, read by the tests below: what
+  // it asked gh, what it printed, how often it waited and what it left.
+  let refused
+  beforeAll(() => {
+    const { origin, work } = makeRepos({ refuseDevelop: true })
     const shim = ghShim()
-    expect(runStep({ work, shim }).status).toBe(0)
-    return ghCalls(shim.log)
-  }
+    const r = runStep({ work, shim })
+    const [calls, naps] = [ghCalls(shim.log), ghCalls(shim.naps)]
+    refused = {
+      origin,
+      status: r.status,
+      out: r.stdout + r.stderr,
+      calls,
+      naps,
+    }
+  })
 
   it("pushes directly when the ruleset allows it", () => {
     const { origin, work } = makeRepos({ refuseDevelop: false })
@@ -217,12 +246,9 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
   })
 
   it("opens a PR — and does NOT fail the job — when develop refuses the push", () => {
-    const { origin, work } = makeRepos({ refuseDevelop: true })
-    const shim = ghShim()
-    const r = runStep({ work, shim })
-
+    const { origin, status, calls } = refused
     // The whole point: the step must not die under `bash -e`.
-    expect(r.status).toBe(0)
+    expect(status).toBe(0)
 
     // A sync branch reached the origin, carrying the merge.
     const branches = git(
@@ -236,7 +262,6 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
     expect(git(origin, "show", `${sync}:package.json`)).toContain("0.12.0")
 
     // And a PR was opened against develop.
-    const calls = ghCalls(shim.log)
     expect(calls).toContain("pr create")
     expect(calls).toContain("--base develop")
 
@@ -245,7 +270,7 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
   })
 
   it("the PR says the merge is clean, so a reviewer does not hunt for conflict markers", () => {
-    const calls = refusedSyncPr()
+    const { calls } = refused
     expect(calls).toMatch(/clean/i)
     // The conflict PR's wording must NOT be reused here — it tells the
     // reviewer to resolve markers that do not exist.
@@ -253,26 +278,26 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
   })
 
   it("notes the refusal in the log, so the cause is visible in the run", () => {
-    const { work } = makeRepos({ refuseDevelop: true })
-    const shim = ghShim()
-    const r = runStep({ work, shim })
-    expect(r.stdout + r.stderr).toContain("::notice::")
-    expect(r.stdout + r.stderr).toMatch(/refused/i)
-    expect(r.stdout + r.stderr).not.toMatch(/bypass actor/i)
+    expect(refused.out).toContain("::notice::")
+    expect(refused.out).toMatch(/refused/i)
+    expect(refused.out).not.toMatch(/bypass actor/i)
   })
 
-  // workflows#148, ops#3246: the merge lane merges a clean sync; it asks
-  // Chris for nothing.
-  it("asks Chris for nothing: no reviewer, and the body says the lane merges it", () => {
-    const calls = refusedSyncPr()
+  // workflows#148: its files are main's, already merged.
+  it("requests no reviewer, and the body says there is nothing to review", () => {
+    const { calls } = refused
     expect(calls).not.toContain("--add-reviewer")
-    expect(calls).toMatch(/merge lane merges it/)
+    expect(calls).toMatch(/byte for byte `main`'s.*nothing in it to review/)
     expect(calls).not.toMatch(/human merge|bypass actor/i)
+  })
+
+  it("tries again for five short waits before it gives up", () => {
+    expect(refused.naps.trim().split("\n")).toHaveLength(5)
   })
 
   // workflows#149: a clean merge is not proof the files are main's. When
   // develop and main edited different hunks of one file, the merged file is
-  // neither side's, the lane refuses it (ops#3246), and Chris must see it.
+  // neither side's, and a person must see it.
   it("requests Chris and names the file when a clean merge mixes both sides of it", () => {
     const { origin, work } = makeRepos({
       refuseDevelop: true,
@@ -296,5 +321,116 @@ describe("a refused push to develop opens a PR instead of failing (ops#523)", ()
     expect(calls).toContain("- `package.json`")
     expect(calls).not.toMatch(/byte for byte|merge lane merges it/)
     expect(calls).not.toMatch(/conflict markers still in it/i)
+  })
+
+  it("a mixed file is never pushed to develop, even where the ruleset allows it", () => {
+    const { origin, work } = makeRepos({
+      refuseDevelop: false,
+      developEditsOtherHunk: true,
+    })
+    const was = git(origin, "rev-parse", "develop")
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+    expect(git(origin, "rev-parse", "develop")).toBe(was)
+    expect(ghCalls(shim.log)).toContain("pr create")
+    // Waiting changes nothing for it, so the PR opens on the first round.
+    expect(ghCalls(shim.naps)).toBe("")
+  })
+
+  it("a conflict opens a PR with the markers in it, at once", () => {
+    const { origin, work } = makeRepos({
+      refuseDevelop: false,
+      developEditsSameLine: true,
+    })
+    const was = git(origin, "rev-parse", "develop")
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+    const sync = git(
+      origin,
+      "for-each-ref",
+      "--format=%(refname:strip=2)",
+      "refs/heads/sync",
+    )
+    expect(git(origin, "show", `${sync}:package.json`)).toMatch(/^<{7} /m)
+    expect(git(origin, "rev-parse", "develop")).toBe(was)
+    expect(ghCalls(shim.log)).toMatch(/conflict markers still in it/)
+    expect(ghCalls(shim.log)).toContain("--add-reviewer chrisgriffin")
+    expect(ghCalls(shim.naps)).toBe("")
+  })
+})
+
+// workflows#194: another pusher, or the caller's own GitHub App, moves
+// develop between this job's fetch and its push.
+describe("a develop that moves during the run (workflows#194)", () => {
+  /**
+   * Repos whose origin refuses this job's first push, once, as GitHub does
+   * when develop moved; `move` is the shell that moves it, run in a clone.
+   */
+  function movedOnce(move) {
+    const { origin, work } = makeRepos({ refuseDevelop: false })
+    const other = tmp("sync-other-")
+    git(other, "clone", "-q", origin, ".")
+    git(other, "config", "user.email", "o@o")
+    git(other, "config", "user.name", "o")
+    const once = join(other, ".git", "moved")
+    writeFileSync(
+      join(work, ".git", "hooks", "pre-push"),
+      [
+        "#!/bin/sh",
+        `[ -e "${once}" ] && exit 0`,
+        `touch "${once}"`,
+        "unset GIT_DIR GIT_INDEX_FILE GIT_PREFIX",
+        `cd "${other}" && git checkout -q develop && ${move}`,
+        "git push -q origin develop",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 },
+    )
+    return { origin, work }
+  }
+  const branches = origin =>
+    git(origin, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads")
+
+  it("develop moved mid-run: the merge is redone onto it, and nothing is lost or forced", () => {
+    const { origin, work } = movedOnce(
+      "echo late > late.txt && git add -A && git commit -qm late",
+    )
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+    expect(git(origin, "show", "develop:late.txt")).toBe("late")
+    expect(git(origin, "show", "develop:package.json")).toContain("0.12.0")
+    expect(git(origin, "log", "-1", "--format=%s", "develop^1")).toBe("late")
+    expect(ghCalls(shim.log)).toBe("")
+    expect(branches(origin)).toBe("develop\nmain")
+  })
+
+  it("develop moved into a file main changed: the new check opens a PR", () => {
+    const { origin, work } = movedOnce(
+      `sed -i.bak 's/"x"/"y"/' package.json && git commit -qam rename`,
+    )
+    const shim = ghShim()
+    expect(runStep({ work, shim }).status).toBe(0)
+    expect(git(origin, "show", "develop:package.json")).toContain("0.11.0")
+    expect(ghCalls(shim.log)).toContain("- `package.json`")
+  })
+
+  it("main reached develop by another hand: no PR and no sync branch", () => {
+    const { origin, work } = makeRepos({ refuseDevelop: true })
+    // The App's push passes the ruleset, which this job's never does.
+    const shim = ghShim(
+      `git -C "${origin}" update-ref refs/heads/develop refs/heads/main`,
+    )
+    const r = runStep({ work, shim })
+    expect(r.status).toBe(0)
+    expect(r.stdout).toContain("develop already holds main.")
+    expect(ghCalls(shim.log)).toBe("")
+    expect(ghCalls(shim.naps)).toBe("nap\n")
+    expect(branches(origin)).toBe("develop\nmain")
+  })
+
+  it("no push is ever forced", () => {
+    const pushes = mergeStep().run.match(/push origin .*/g)
+    expect(pushes).toHaveLength(2)
+    for (const p of pushes) expect(p).not.toMatch(/--force|-f\b|\+/)
   })
 })
