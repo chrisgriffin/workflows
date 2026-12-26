@@ -20,5 +20,6 @@ runs:
         prefix="$RUNNER_TEMP/fleet-npm"
         [ ! -x "$prefix/bin/npm" ] || exit 0
         npm install --prefix "$prefix" --global "npm@$NPM_VERSION" --no-audit --no-fund
+        version=$("$prefix/bin/npm" --version)
         echo "$prefix/bin" >> "$GITHUB_PATH"
-        echo "npm $("$prefix/bin/npm" --version)"
+        echo "npm $version"

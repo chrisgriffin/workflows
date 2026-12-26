@@ -47,9 +47,11 @@ runs:
           echo "trusted=true" >> "$GITHUB_OUTPUT"
         fi
 
-    # Trusted publishing needs npm 11.5.1, and Node 22 brings npm 10.
+    # Trusted publishing needs npm 11.5.1, and Node 22 brings npm 10. A failed
+    # install must not cost a release its stored-token publish.
     - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
       if: steps.sign-in.outputs.trusted == 'true'
+      continue-on-error: true
 
     - name: Publish package
       shell: bash
@@ -69,23 +71,25 @@ runs:
         args=()
         [ "$PROVENANCE" = true ] && args+=(--provenance --access public)
         if [ "$TRUSTED" != true ]; then
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::Nothing to publish $NAME with: the calling job grants no id-token: write for trusted publishing and passed no NPM_TOKEN."
+            exit 1
+          fi
           npm publish "${args[@]}"
           exit 0
         fi
 
         # An empty stored token, so a publish that works proves the trusted
         # publisher does. npm gives the reason for a refused sign-in only at
-        # `verbose`. Its own retries can outlast the job, hence the cut-off.
-        TRUSTED_LIMIT=300
+        # `verbose`. The cut-off leaves room for the package's own scripts,
+        # which run inside `npm publish`, and the job's timeout holds it plus
+        # the fallback.
+        TRUSTED_LIMIT=600
         SAID=$(mktemp)
         CODE=0
         NODE_AUTH_TOKEN="" timeout -k 10 "$TRUSTED_LIMIT" npm publish "${args[@]}" --loglevel verbose 2>&1 |
           tee "$SAID" || CODE=${PIPESTATUS[0]}
         [ "$CODE" -ne 0 ] || exit 0
-        if on_registry; then
-          echo "::notice::$NAME@$VERSION is on the registry: the publish landed before it failed."
-          exit 0
-        fi
         if [ "$CODE" -eq 124 ] || [ "$CODE" -eq 137 ]; then
           WHY="timed out after ${TRUSTED_LIMIT}s"
         else
@@ -93,11 +97,16 @@ runs:
           WHY=$(grep -m 1 -E '^npm verbose oidc Fail(ed (token|to fetch|because)|ure)' "$SAID" ||
             awk '/^npm error (code|A complete log)/ {next} /^npm error/ {print; exit}' "$SAID")
           WHY=${WHY:-no reason given}
+          WHY=${WHY#npm verbose oidc }
+          WHY=${WHY#npm error }
         fi
-        WHY=${WHY#npm verbose oidc }
-        WHY="Trusted publishing of $NAME to npm was refused or failed (${WHY#npm error })"
+        if on_registry; then
+          echo "::warning::$NAME@$VERSION is on the registry, but npm publish failed after its upload ($WHY)."
+          exit 0
+        fi
+        WHY="Trusted publishing of $NAME to npm was refused or failed ($WHY)"
         if [ -z "$NODE_AUTH_TOKEN" ]; then
-          echo "::error::$WHY, and there is no NPM_TOKEN secret on $GITHUB_REPOSITORY to fall back to. Check the trusted publisher in the package's settings on npmjs.com."
+          echo "::error::$WHY, and the caller passed no NPM_TOKEN to fall back to. Check the trusted publisher in the package's settings on npmjs.com."
           exit 1
         fi
         echo "::warning::$WHY. Publishing with the stored NPM_TOKEN instead, which npm plans to stop accepting in January 2027: check the trusted publisher in the package's settings on npmjs.com before then."

@@ -159,7 +159,7 @@ describe("trusted publishing on the public npm registry (#200)", () => {
     const errors = r.out.match(ERROR)
     expect(errors).toHaveLength(1)
     expect(errors[0]).toContain(REASON)
-    expect(errors[0]).toContain("no NPM_TOKEN secret on owner/repo")
+    expect(errors[0]).toContain("the caller passed no NPM_TOKEN")
   })
 
   it("fails when both routes are refused", () => {
@@ -178,10 +178,14 @@ describe("trusted publishing on the public npm registry (#200)", () => {
     expect(r.out.match(WARNING)[0]).toContain("timed out after 1s")
   })
 
-  it("publishes once when the trusted attempt failed after its upload landed", () => {
-    const r = run({ served: [false, true], trusted: { exit: 1 } })
+  it("publishes once when the trusted attempt failed after its upload landed, and says what failed", () => {
+    const says = "npm error code 1\nnpm error command sh -c ./postpublish\n"
+    const r = run({ served: [false, true], trusted: { exit: 1, says } })
     expect(r.status).toBe(0)
     expect(r.publishes).toHaveLength(1)
+    expect(r.out.match(WARNING)[0]).toMatch(
+      /pkg@1\.2\.3 is on the registry.*sh -c \.\/postpublish/,
+    )
   })
 
   it("asks for provenance on both routes when the caller does", () => {
@@ -206,6 +210,13 @@ describe("every other publish, unchanged (#200)", () => {
     expect(r.out).not.toMatch(WARNING)
   })
 
+  it("names the missing grant and token when a caller has neither", () => {
+    const r = run({ grant: false, token: "" })
+    expect(r.status).not.toBe(0)
+    expect(r.publishes).toEqual([])
+    expect(r.out.match(ERROR)[0]).toMatch(/id-token: write.*NPM_TOKEN/)
+  })
+
   it("reds when that publish fails", () => {
     const r = run({ grant: false, stored: { exit: 1 } })
     expect(r.status).not.toBe(0)
@@ -228,18 +239,22 @@ describe("the wiring", () => {
       "chrisgriffin/workflows/.github/actions/setup-npm@develop",
     )
     expect(setupNpm.if).toBe(`steps.${decide.id}.outputs.trusted == 'true'`)
+    // A failed install leaves the bundled npm, which the fallback can use.
+    expect(setupNpm["continue-on-error"]).toBe(true)
     expect(publish.env.TRUSTED).toBe(
       `\${{ steps.${decide.id}.outputs.trusted }}`,
     )
   })
 
+  // npm waits 5 minutes on a stalled sign-in, on the fallback too, and a
+  // build_command and the installs run in the same job.
   it("both callers name the registry and leave room for a stalled attempt", () => {
     const limit = Number(/TRUSTED_LIMIT=(\d+)/.exec(publish.run)[1])
     for (const job of [release.jobs.release, release.jobs.republish]) {
       const step = job.steps.at(-1)
       expect(step.uses).toMatch(/actions\/npm-publish@develop$/)
       expect(step.with.registry).toBe("${{ inputs.npm_registry_url }}")
-      expect(job["timeout-minutes"] * 60).toBeGreaterThan(limit + 200)
+      expect(job["timeout-minutes"] * 60).toBeGreaterThan(limit + 300 + 600)
     }
   })
 

@@ -99,6 +99,27 @@ describe("the setup-npm action", () => {
     expect(readFileSync(paths, "utf8")).toContain("/fleet-npm/bin")
   })
 
+  test("leaves the bundled npm on the path when the new one cannot run (workflows#200)", () => {
+    const dir = mkdtempSync(join(os.tmpdir(), "setup-npm-"))
+    writeFileSync(
+      join(dir, "npm"),
+      `#!/bin/sh\nmkdir -p "$3/bin" && printf '#!/bin/sh\\nexit 1\\n' > "$3/bin/npm" && chmod +x "$3/bin/npm"\n`,
+    )
+    chmodSync(join(dir, "npm"), 0o755)
+    const paths = join(dir, "github-path")
+    writeFileSync(paths, "")
+    const env = {
+      PATH: `${dir}:${process.env.PATH}`,
+      RUNNER_TEMP: dir,
+      GITHUB_PATH: paths,
+      NPM_VERSION: "11",
+    }
+    expect(() =>
+      execFileSync("bash", ["-eo", "pipefail", "-c", step.run], { env }),
+    ).toThrow()
+    expect(readFileSync(paths, "utf8")).toBe("")
+  })
+
   test("is the only place in .github that names an npm version", () => {
     const named = readdirSync(WORKFLOWS)
       .filter(f => /\.ya?ml$/.test(f))
