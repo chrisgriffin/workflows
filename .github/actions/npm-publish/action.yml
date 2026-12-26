@@ -3,34 +3,117 @@
 # its release stub by hand from main, to retry a publish that failed. A
 # version the registry already has is skipped, green, so a retry, and a
 # hotfix that bumped nothing, are both safe. NODE_AUTH_TOKEN comes from the
-# calling step, set by setup-node's `registry-url`.
+# calling step, for the `.npmrc` line setup-node's `registry-url` writes.
+#
+# #200. On the public npm registry, a caller granting `id-token: write`
+# publishes by trusted publishing first: the run's ID token, matched to the
+# trusted publisher set on the package's npmjs.com page, no stored secret. Any
+# failure there publishes with the stored token when there is one, under a
+# warning with npm's reason; with none, the step fails with that reason. npm
+# can fall back by itself, but silently, and not when it signs in and the
+# publish is then refused (a trusted publisher not allowed `npm publish`), so
+# the two attempts here are separate.
 name: npm publish
 description: >-
   Publish the checkout's package unless the registry already has its version,
-  with provenance when asked.
+  by trusted publishing first where that applies, with provenance when asked.
 
 inputs:
+  registry:
+    description: >-
+      The registry being published to. Trusted publishing is tried only for
+      `https://registry.npmjs.org`, and only when the caller grants
+      `id-token: write`.
+    required: true
   provenance:
     description: >-
       "true" publishes with `--provenance`, which needs the caller's
-      `id-token: write`.
+      `id-token: write`. A trusted publish from a public repo carries
+      provenance either way.
     required: false
     default: "false"
 
 runs:
   using: composite
   steps:
+    - name: Check for trusted publishing
+      id: sign-in
+      shell: bash
+      env:
+        REGISTRY: ${{ inputs.registry }}
+      run: |
+        # The runner sets the URL only when the caller grants `id-token: write`.
+        if [[ "$REGISTRY" == https://registry.npmjs.org* && -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
+          echo "trusted=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    # Trusted publishing needs npm 11.5.1, and Node 22 brings npm 10. A failed
+    # install must not cost a release its stored-token publish.
+    - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+      if: steps.sign-in.outputs.trusted == 'true'
+      continue-on-error: true
+
     - name: Publish package
       shell: bash
       env:
         PROVENANCE: ${{ inputs.provenance }}
+        TRUSTED: ${{ steps.sign-in.outputs.trusted }}
       run: |
         NAME=$(node -p "require('./package.json').name")
         VERSION=$(node -p "require('./package.json').version")
-        if npm view "$NAME@$VERSION" version > /dev/null 2>&1; then
+        on_registry() {
+          npm view "$NAME@$VERSION" version > /dev/null 2>&1
+        }
+        if on_registry; then
           echo "::notice::$NAME@$VERSION is already on the registry. Skipping."
           exit 0
         fi
         args=()
         [ "$PROVENANCE" = true ] && args+=(--provenance --access public)
-        npm publish "${args[@]}"
+        if [ "$TRUSTED" != true ]; then
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::Nothing to publish $NAME with: the calling job grants no id-token: write for trusted publishing and passed no NPM_TOKEN."
+            exit 1
+          fi
+          npm publish "${args[@]}"
+          exit 0
+        fi
+
+        # An empty stored token, so a publish that works proves the trusted
+        # publisher does. npm gives the reason for a refused sign-in only at
+        # `verbose`. The cut-off leaves room for the package's own scripts,
+        # which run inside `npm publish`, and the job's timeout holds it plus
+        # the fallback.
+        TRUSTED_LIMIT=600
+        SAID=$(mktemp)
+        CODE=0
+        NODE_AUTH_TOKEN="" timeout -k 10 "$TRUSTED_LIMIT" npm publish "${args[@]}" --loglevel verbose 2>&1 |
+          tee "$SAID" || CODE=${PIPESTATUS[0]}
+        if [ "$CODE" -eq 0 ]; then
+          echo "::notice::Published $NAME@$VERSION by trusted publishing. No stored token was used."
+          exit 0
+        fi
+        if [ "$CODE" -eq 124 ] || [ "$CODE" -eq 137 ]; then
+          WHY="timed out after ${TRUSTED_LIMIT}s"
+        else
+          # The refused sign-in, else npm's first error line that says anything.
+          WHY=$(grep -m 1 -E '^npm verbose oidc Fail(ed (token|to fetch|because)|ure)' "$SAID" ||
+            awk '/^npm error (code|A complete log)/ {next} /^npm error/ {print; exit}' "$SAID")
+          WHY=${WHY:-no reason given}
+          WHY=${WHY#npm verbose oidc }
+          WHY=${WHY#npm error }
+        fi
+        if on_registry; then
+          echo "::warning::$NAME@$VERSION is on the registry, but npm publish failed after its upload ($WHY)."
+          exit 0
+        fi
+        WHY="Trusted publishing of $NAME to npm was refused or failed ($WHY)"
+        if [ -z "$NODE_AUTH_TOKEN" ]; then
+          echo "::error::$WHY, and the caller passed no NPM_TOKEN to fall back to. Check the trusted publisher in the package's settings on npmjs.com."
+          exit 1
+        fi
+        echo "::warning::$WHY. Publishing with the stored NPM_TOKEN instead, which npm plans to stop accepting on February 28, 2027: check the trusted publisher in the package's settings on npmjs.com before then."
+        # npm reads NPM_ID_TOKEN ahead of the run's own ID token, and a value
+        # it refuses leaves the stored token in place. Dropping the runner's
+        # ID-token variables instead would break `--provenance`.
+        NPM_ID_TOKEN=unused npm publish "${args[@]}"

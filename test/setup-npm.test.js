@@ -8,8 +8,16 @@
  * npm 10, whose `npm ci` refused a lockfile npm 11 wrote on the Mac
  * (weather-star#42); a job that sets up Node without it brings that back.
  */
-const { readFileSync, readdirSync } = require("fs")
+const {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} = require("fs")
+const { execFileSync } = require("child_process")
 const { join } = require("path")
+const os = require("os")
 const yaml = require("js-yaml")
 
 const ROOT = join(__dirname, "..")
@@ -64,6 +72,52 @@ describe("the setup-npm action", () => {
     expect(installs[0]).toMatch(/--prefix "\$prefix"/)
     expect(step.run).toMatch(/^\s*prefix="\$RUNNER_TEMP\/[\w-]+"$/m)
     expect(step.run).toMatch(/"\$prefix\/bin" >> "\$GITHUB_PATH"/)
+  })
+
+  test("does nothing the second time in one job (workflows#200)", () => {
+    // npm-publish calls it too, after a build_command's own call: a second
+    // install would be npm replacing its own tree, the crash above.
+    const dir = mkdtempSync(join(os.tmpdir(), "setup-npm-"))
+    const log = join(dir, "calls.log")
+    // Stands in for the bundled npm: "installs" itself into the prefix.
+    writeFileSync(
+      join(dir, "npm"),
+      `#!/bin/sh\necho "npm $*" >> "${log}"\n` +
+        `[ "$1" != install ] || { mkdir -p "$3/bin" && cp "$0" "$3/bin/npm"; }\n`,
+    )
+    chmodSync(join(dir, "npm"), 0o755)
+    const paths = join(dir, "github-path")
+    const env = {
+      PATH: `${dir}:${process.env.PATH}`,
+      RUNNER_TEMP: dir,
+      GITHUB_PATH: paths,
+      NPM_VERSION: "11",
+    }
+    for (let i = 0; i < 2; i++)
+      execFileSync("bash", ["-eo", "pipefail", "-c", step.run], { env })
+    expect(readFileSync(log, "utf8").match(/^npm install /gm)).toHaveLength(1)
+    expect(readFileSync(paths, "utf8")).toContain("/fleet-npm/bin")
+  })
+
+  test("leaves the bundled npm on the path when the new one cannot run (workflows#200)", () => {
+    const dir = mkdtempSync(join(os.tmpdir(), "setup-npm-"))
+    writeFileSync(
+      join(dir, "npm"),
+      `#!/bin/sh\nmkdir -p "$3/bin" && printf '#!/bin/sh\\nexit 1\\n' > "$3/bin/npm" && chmod +x "$3/bin/npm"\n`,
+    )
+    chmodSync(join(dir, "npm"), 0o755)
+    const paths = join(dir, "github-path")
+    writeFileSync(paths, "")
+    const env = {
+      PATH: `${dir}:${process.env.PATH}`,
+      RUNNER_TEMP: dir,
+      GITHUB_PATH: paths,
+      NPM_VERSION: "11",
+    }
+    expect(() =>
+      execFileSync("bash", ["-eo", "pipefail", "-c", step.run], { env }),
+    ).toThrow()
+    expect(readFileSync(paths, "utf8")).toBe("")
   })
 
   test("is the only place in .github that names an npm version", () => {
