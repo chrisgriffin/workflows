@@ -17,8 +17,8 @@ name: Create GitHub Release (reusable)
 #   an extension  builds and packages a .vsix first, then attaches it to
 #                 the release  -> `build_command` + `release_assets`.
 #   a package     publishes to `npm_registry_url` (GitHub Packages, or npmjs
-#                 with `NPM_TOKEN`) immediately after, in the
-#                 SAME job                              -> `npm_registry_url`.
+#                 by trusted publishing or `NPM_TOKEN`) immediately
+#                 after, in the SAME job                -> `npm_registry_url`.
 #
 # That last one is load-bearing and must not be "tidied" into a separate
 # workflow reacting to `release: published`: a release created with
@@ -69,9 +69,12 @@ on:
       npm_registry_url:
         description: >-
           When set, `npm publish` runs against this registry immediately after
-          the release is created, in the same job. A registry other than
-          GitHub Packages (`https://npm.pkg.github.com`) needs the caller's
-          `NPM_TOKEN` secret. Empty (the default) publishes nothing.
+          the release is created, in the same job. GitHub Packages
+          (`https://npm.pkg.github.com`) needs no secret. The public npm
+          registry (`https://registry.npmjs.org`) publishes by trusted
+          publishing when the caller grants `id-token: write`, with its
+          `NPM_TOKEN` secret as the fallback, and needs that secret without
+          the grant. Empty (the default) publishes nothing.
         required: false
         type: string
         default: ""
@@ -97,7 +100,8 @@ on:
           Publish with `--provenance --access public`, which signs the
           package with the run's ID token: the caller grants `id-token:
           write`. For the public npm registry. Off (the default) publishes
-          without it.
+          without it, except that npm signs a trusted publish from a public
+          repo by itself.
         required: false
         type: boolean
         default: false
@@ -130,11 +134,12 @@ on:
       NPM_TOKEN:
         description: >-
           A publish token for the registry `npm_registry_url` names, read
-          only when that input is set (#55). The public npm registry needs
-          one; GitHub Packages does not: with none, the publish authenticates
-          with GITHUB_TOKEN, which GitHub Packages accepts and npmjs does not.
-          A caller publishing nothing, or publishing to GitHub Packages,
-          passes nothing.
+          only when that input is set (#55). On the public npm registry it is
+          the fallback for trusted publishing, and the only way to publish
+          without `id-token: write`; npm plans to stop accepting it for a
+          direct publish in January 2027 (README). GitHub Packages needs none:
+          the publish authenticates with GITHUB_TOKEN. A caller publishing
+          nothing, or publishing to GitHub Packages, passes nothing.
         required: false
 
 jobs:
@@ -165,7 +170,8 @@ jobs:
       # environment is not token-free: it carries NODE_AUTH_TOKEN (below)
       # and, when the caller grants `id-token: write`, the runner's ID-token
       # request variables, so build_command and whatever it installs can
-      # request the ID token the Marketplace and Open VSX accept (#31, README).
+      # request the ID token npm, the Marketplace and Open VSX accept (#31,
+      # README).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -191,9 +197,10 @@ jobs:
           # `.npmrc` auth line, for `npm_registry_url`, so build_command's
           # installs authenticate against that same registry: a caller on
           # GitHub Packages installs with GITHUB_TOKEN, and a caller on npmjs
-          # must install with its NPM_TOKEN, never GITHUB_TOKEN, which npmjs
-          # rejects (E401) and which must not leave GitHub (#55). The same
-          # expression as the publish step below. Missing it is exactly how
+          # installs with its NPM_TOKEN or, publishing with no stored token
+          # (#200), with none: never GITHUB_TOKEN, which npmjs rejects (E401)
+          # and which must not leave GitHub (#55). The same expression as the
+          # publish step below. Missing it is exactly how
           # _reusable-release-pr.yml failed six consecutive runs in silence
           # (ops#652).
           #
@@ -211,7 +218,7 @@ jobs:
           #      every caller (the ops#529 outage: `_reusable-node-ci.yml`
           #      gained `packages: read` and every caller granting less
           #      hard-failed at startup_failure with zero jobs).
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || (!startsWith(inputs.npm_registry_url, 'https://registry.npmjs.org') && secrets.GITHUB_TOKEN) || '' }}
 
       - name: Extract version
         id: version
@@ -321,13 +328,14 @@ jobs:
           inputs.npm_registry_url != ''
         uses: chrisgriffin/workflows/.github/actions/npm-publish@develop
         with:
+          registry: ${{ inputs.npm_registry_url }}
           provenance: ${{ inputs.npm_provenance }}
         env:
-          # The caller's NPM_TOKEN when it passed one (the public npm
-          # registry does not accept GITHUB_TOKEN), else GITHUB_TOKEN, which
-          # GitHub Packages accepts (#55). The same `||` fallback as
-          # _reusable-release-pr.yml's RELEASE_PR_TOKEN || GITHUB_TOKEN.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+          # The caller's NPM_TOKEN when it passed one, else GITHUB_TOKEN,
+          # which GitHub Packages accepts (#55). On the public npm registry,
+          # which does not, empty: the action then has trusted publishing and
+          # no fallback (#200).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || (!startsWith(inputs.npm_registry_url, 'https://registry.npmjs.org') && secrets.GITHUB_TOKEN) || '' }}
 
   # ops#1358, #16, #18. Publishes the .vsix the Release above carries to the VS
   # Code Marketplace and to Open VSX, downloaded from that Release by version
@@ -430,12 +438,13 @@ jobs:
         if: inputs.build_command != ''
         run: ${{ inputs.build_command }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || (!startsWith(inputs.npm_registry_url, 'https://registry.npmjs.org') && secrets.GITHUB_TOKEN) || '' }}
       - uses: chrisgriffin/workflows/.github/actions/npm-publish@develop
         with:
+          registry: ${{ inputs.npm_registry_url }}
           provenance: ${{ inputs.npm_provenance }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || (!startsWith(inputs.npm_registry_url, 'https://registry.npmjs.org') && secrets.GITHUB_TOKEN) || '' }}
 
   marketplace:
     needs: release

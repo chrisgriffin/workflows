@@ -75,11 +75,13 @@ describe("the release gate", () => {
 // _reusable-release-pr.yml's RELEASE_PR_TOKEN || GITHUB_TOKEN.
 describe("the npm publish step", () => {
   const publishPkg = named("Publish package")
+  // #200: with no NPM_TOKEN, a caller on the public npm registry is one that
+  // moved to trusted publishing, so its installs run with no token at all.
+  const TOKEN =
+    "${{ secrets.NPM_TOKEN || (!startsWith(inputs.npm_registry_url, 'https://registry.npmjs.org') && secrets.GITHUB_TOKEN) || '' }}"
 
-  it("authenticates with the caller's NPM_TOKEN, falling back to GITHUB_TOKEN", () => {
-    expect(publishPkg.env.NODE_AUTH_TOKEN).toBe(
-      "${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}",
-    )
+  it("authenticates with the caller's NPM_TOKEN, else GITHUB_TOKEN off the public npm registry", () => {
+    expect(publishPkg.env.NODE_AUTH_TOKEN).toBe(TOKEN)
   })
 
   it("runs only when the caller named a registry, never on a secret", () => {
@@ -95,9 +97,7 @@ describe("the npm publish step", () => {
       String(s.uses).startsWith("actions/setup-node"),
     )
     expect(setup.with["registry-url"]).toBe("${{ inputs.npm_registry_url }}")
-    expect(named("Build release artifacts").env.NODE_AUTH_TOKEN).toBe(
-      "${{ secrets.NPM_TOKEN || secrets.GITHUB_TOKEN }}",
-    )
+    expect(named("Build release artifacts").env.NODE_AUTH_TOKEN).toBe(TOKEN)
   })
 })
 
@@ -112,6 +112,7 @@ describe("the publish action and the by-hand retry", () => {
       "chrisgriffin/workflows/.github/actions/npm-publish@develop",
     )
     expect(publishPkg().with).toEqual({
+      registry: "${{ inputs.npm_registry_url }}",
       provenance: "${{ inputs.npm_provenance }}",
     })
     expect(doc.on.workflow_call.inputs.npm_provenance).toMatchObject({
@@ -121,7 +122,7 @@ describe("the publish action and the by-hand retry", () => {
   })
 
   it("skips a version the registry already has, before publishing", () => {
-    const run = publish.runs.steps[0].run
+    const { run } = publish.runs.steps.at(-1)
     expect(run.indexOf('npm view "$NAME@$VERSION"')).toBeGreaterThan(-1)
     expect(run.indexOf("exit 0")).toBeLessThan(run.indexOf("npm publish"))
     expect(run).toMatch(/\[ "\$PROVENANCE" = true \] && args\+=\(--provenance/)
@@ -139,6 +140,10 @@ describe("the publish action and the by-hand retry", () => {
     expect(last.uses).toBe(publishPkg().uses)
     expect(last.with).toEqual(publishPkg().with)
     expect(last.env.NODE_AUTH_TOKEN).toBe(publishPkg().env.NODE_AUTH_TOKEN)
+    const build = republish.steps.find(
+      s => s.name === "Build release artifacts",
+    )
+    expect(build.env).toEqual(named("Build release artifacts").env)
   })
 
   it("the release job still never runs on a dispatch: it needs a merged PR", () => {

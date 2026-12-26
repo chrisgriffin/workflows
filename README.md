@@ -181,19 +181,61 @@ VS Code extension to the Marketplace and Open VSX.
   (all but the first two defaults empty: the bare path), `floating_major_tag`
   (`false`; `true` also moves the `vX` tag onto the release, for a repo
   other repos `uses:` by tag).
-- Secrets: `NPM_TOKEN` (only with `npm_registry_url`: the public npm
-  registry needs it, GitHub Packages does not), `VSCE_PAT` and `OVSX_PAT`
+- Secrets: `NPM_TOKEN` (only with `npm_registry_url`: on the public npm
+  registry it is the fallback for trusted publishing, below; GitHub Packages
+  does not need it), `VSCE_PAT` and `OVSX_PAT`
   (only with `marketplace_packages`; with trusted publishing, below,
   `VSCE_PAT` is a fallback and `OVSX_PAT` is not passed). All optional,
   passed by name.
 - The stub grants `contents: write` (`packages: write` to publish to GitHub
   Packages, `id-token: write` for trusted publishing).
 - The npm publish runs in the release job, right after the Release is
-  created, against `npm_registry_url`. It authenticates with `NPM_TOKEN`
-  when the caller passed one, else with the automatic `GITHUB_TOKEN`, which
-  GitHub Packages accepts and the public npm registry (`https://registry.npmjs.org`)
-  does not: a caller publishing there passes `NPM_TOKEN` from its own
-  repository secret, as the stub below passes `VSCE_PAT`.
+  created, against `npm_registry_url`. On GitHub Packages it authenticates
+  with the automatic `GITHUB_TOKEN`, or with `NPM_TOKEN` when the caller
+  passed one. The public npm registry (`https://registry.npmjs.org`) does not
+  accept `GITHUB_TOKEN`: a caller publishing there uses trusted publishing,
+  `NPM_TOKEN` from its own repository secret, or both.
+- npm trusted publishing signs in with the run's GitHub OIDC ID token, so no
+  secret is stored. To turn it on, grant `id-token: write` beside
+  `contents: write` in the stub. Then, on
+  [npmjs.com](https://www.npmjs.com), open the package's Settings > Trusted
+  publishing, choose GitHub Actions, and enter:
+
+  | Field                | Value                                                                       |
+  | -------------------- | --------------------------------------------------------------------------- |
+  | Organization or user | the caller's repository owner                                               |
+  | Repository           | the caller's repository name                                                |
+  | Workflow filename    | the caller's stub, such as `create-github-release.yml`, not the body's file |
+  | Environment name     | empty                                                                       |
+  | Allowed actions      | turn on `npm publish`, which a new setting leaves off                       |
+
+  npm does not check these values when they are saved: a wrong one shows up
+  as a failed publish. A new setting expires unless a publish uses it within
+  2 days, so create it just before a release. `package.json`'s
+  `repository.url` must name the caller's repository. All of this is in npm's
+  [guide](https://docs.npmjs.com/trusted-publishers).
+
+- With that grant, trusted publishing goes first and `NPM_TOKEN` is the
+  fallback. When trusted publishing fails and the stub passes `NPM_TOKEN`,
+  the job publishes with it, stays green, and leaves a warning on the run with
+  the reason. With no `NPM_TOKEN`, the job fails with that reason. A release
+  with no warning used trusted publishing. Without the grant, `NPM_TOKEN` is
+  the only way to publish.
+- npm plans to
+  [stop accepting direct publishes](https://docs.npmjs.com/about-access-tokens#direct-publishing-is-being-deprecated)
+  with a stored token in January 2027, and a write token lasts 90 days at most
+  until then. After that only trusted publishing works here; remove the
+  secret once a release has published without the warning.
+- A package's first publish cannot use trusted publishing: the setting is on
+  the package's own page, so
+  [the package must exist](https://docs.npmjs.com/cli/v11/commands/npm-trust).
+  While npm accepts stored tokens, the first release publishes with an
+  `NPM_TOKEN` allowed to create packages, and leaves the warning. After that,
+  a maintainer publishes the first version from their own machine, signed in
+  with two-factor authentication, and the release skips it as already
+  published. Add the trusted publisher next, for the second release.
+- npm signs a trusted publish from a public repository with provenance by
+  itself. `npm_provenance` asks for it on the fallback too.
 - Publishing is its own job, after the release: it downloads the Release's
   assets matching `marketplace_packages` and publishes them to each registry
   it can publish to: the Marketplace with trusted publishing or `VSCE_PAT`,
@@ -255,8 +297,8 @@ VS Code extension to the Marketplace and Open VSX.
   trusts any ref that runs the registered stub.
 - The `id-token: write` grant reaches every step of the release run, the
   caller's `build_command` and whatever it installs included, not only the
-  publish step, so any of them can request the ID token the Marketplace and
-  Open VSX accept.
+  publish step, so any of them can request the ID token npm, the Marketplace
+  and Open VSX accept.
 
 An extension already on Open VSX, with both trusted publishing setups above
 done (a first release to Open VSX passes `OVSX_PAT` too):
@@ -418,18 +460,21 @@ jobs:
 <checkout> <doc>...` lays the templates a repo owes into its checkout,
   keeping its slot text.
 - `.github/actions/npm-publish` — the fleet's one `npm publish`, skipping a
-  version the registry already has; the release body's publish and its
-  `republish` retry both call it.
+  version the registry already has, by trusted publishing first on the public
+  npm registry; the release body's publish and its `republish` retry both call
+  it.
 - `.github/actions/setup-npm` — installs the fleet's npm into its own prefix
   under `$RUNNER_TEMP` and puts it first on `PATH`, ahead of the one
-  setup-node brings, which it never installs over (workflows#157); the one
-  place its version (`NPM_VERSION`) is written.
+  setup-node brings, which it never installs over (workflows#157), and does
+  nothing when the job already ran it; the one place its version
+  (`NPM_VERSION`) is written.
   Node 22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote;
   every workflow job here that installs the caller's dependencies runs it
   after setup-node and before that install, under the install's own `if:`, and
-  `marketplace` runs it before its `npx` (workflows#151). A job step that runs
-  no such install (`release-pr`'s tool install and `npm version`, `release`'s
-  `npm publish`) uses the npm setup-node brought.
+  `marketplace` runs it before its `npx` (workflows#151). `npm-publish` runs
+  it for trusted publishing, which npm 10 does not have. A job step that needs
+  neither (`release-pr`'s tool install and `npm version`, a publish with a
+  stored token alone) uses the npm setup-node brought.
 
 ## This repo's own workflows
 
@@ -456,7 +501,8 @@ each change.
 fixtures: the CI gate's scope, the repo standard's budget, docs check and
 docs sync, the release PR's
 version bump, PR list and changelog splice, the release's changelog cut and
-Marketplace publish, token fallback and read-back, the sync's refused-push fallback, the mention
+Marketplace publish, token fallback and read-back, the npm publish and its
+token fallback, the sync's refused-push fallback, the mention
 hook's guard.
 `test/tmp.js` is the tmp-directory helper the CI gate suite imports.
 `test/workflows.test.js` pins what every file here follows: `workflow_call`
