@@ -222,10 +222,11 @@ VS Code extension to the Marketplace and Open VSX.
   that used trusted publishing carries a notice saying so. Without the grant,
   `NPM_TOKEN` is the only way to publish.
 - npm plans to
-  [stop accepting direct publishes](https://docs.npmjs.com/about-access-tokens#direct-publishing-is-being-deprecated)
-  with a stored token in January 2027, and a write token lasts 90 days at most
-  until then. After that only trusted publishing works here; remove the
-  secret once a run carries that notice.
+  [stop accepting direct publishes](https://blog.github.com/changelog/2026-12-14-npm-ending-bypass-2fa-direct-publishing-feb-28-2027-whats-next-ga/)
+  with a stored token on February 28, 2027, and to expire those tokens then.
+  A write token lasts 90 days at most in any case. After that date only
+  trusted publishing works here; remove the secret once a run carries that
+  notice.
 - A package's first publish cannot use trusted publishing: the setting is on
   the package's own page, so
   [the package must exist](https://docs.npmjs.com/cli/v11/commands/npm-trust).

@@ -112,7 +112,7 @@ runs:
           echo "::error::$WHY, and the caller passed no NPM_TOKEN to fall back to. Check the trusted publisher in the package's settings on npmjs.com."
           exit 1
         fi
-        echo "::warning::$WHY. Publishing with the stored NPM_TOKEN instead, which npm plans to stop accepting in January 2027: check the trusted publisher in the package's settings on npmjs.com before then."
+        echo "::warning::$WHY. Publishing with the stored NPM_TOKEN instead, which npm plans to stop accepting on February 28, 2027: check the trusted publisher in the package's settings on npmjs.com before then."
         # npm reads NPM_ID_TOKEN ahead of the run's own ID token, and a value
         # it refuses leaves the stored token in place. Dropping the runner's
         # ID-token variables instead would break `--provenance`.

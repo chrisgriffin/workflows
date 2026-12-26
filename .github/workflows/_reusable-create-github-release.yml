@@ -137,9 +137,9 @@ on:
           only when that input is set (#55). On the public npm registry it is
           the fallback for trusted publishing, and the only way to publish
           without `id-token: write`; npm plans to stop accepting it for a
-          direct publish in January 2027 (README). GitHub Packages needs none:
-          the publish authenticates with GITHUB_TOKEN. A caller publishing
-          nothing, or publishing to GitHub Packages, passes nothing.
+          direct publish on February 28, 2027 (README). GitHub Packages needs
+          none: the publish authenticates with GITHUB_TOKEN. A caller
+          publishing nothing, or publishing to GitHub Packages, passes nothing.
         required: false
 
 jobs:

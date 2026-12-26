@@ -151,7 +151,7 @@ describe("trusted publishing on the public npm registry (#200)", () => {
       const warnings = r.out.match(WARNING)
       expect(warnings).toHaveLength(1)
       expect(warnings[0]).toContain(reason)
-      expect(warnings[0]).toContain("January 2027")
+      expect(warnings[0]).toContain("February 28, 2027")
       expect(r.out).not.toMatch(ERROR)
       expect(r.out).not.toMatch(USED)
     },
