@@ -262,6 +262,24 @@ describe("check-rules.mjs", () => {
     ).toBe(false)
   })
 
+  it("#197 catches a copy of the vault's read-only rule, and passes a link or a branch rule", () => {
+    const vault = RULES.find(r => r.home === "shared/agents/vault.md")
+    const marker = new RegExp(vault.pattern, vault.flags)
+    for (const restated of [
+      "## 🚫 The vault repo is READ-ONLY",
+      "The vault repo is **read-only**.",
+      "Never push, commit or open a PR to the vault.",
+      "**Never** commit, push, or open a PR to the vault repo.",
+    ])
+      expect(marker.test(restated)).toBe(true)
+    for (const other of [
+      "- **The vault**, how to read it and what never to do there: `shared/agents/vault.md`.",
+      "`vault.md` | The vault: how to read it, where to look, and that it is read-only",
+      "Never push, commit or open a PR to `main` directly.",
+    ])
+      expect(marker.test(other)).toBe(false)
+  })
+
   it("skips, green and saying so, when the caller names no paths", () => {
     const r = run("", { "notes/a.md": stated })
     expect(r.code).toBe(0)
@@ -437,6 +455,11 @@ describe("check-claude-md.mjs", () => {
       "routing.md",
     ],
     ["Avoid Rhythm triplets.", "the AI tells are listed once", "ai-tells.md"],
+    [
+      "- 🚫 **The vault repo is\n  READ-ONLY.**",
+      "the vault repo is read-only",
+      "vault.md",
+    ],
   ])(
     "fails a restated fleet rule, naming the rule and its home: %s (ops#1286)",
     (line, name, home) => {

@@ -12,5 +12,5 @@ One row in `rules.json`, and a test of its pattern.
 
 ## Edge cases
 
-- A bold or wrapped copy: matched, since both checks fold whitespace. Test: the pattern on the copy's wording.
-- A link to the home, or a line that only says a vault exists: not matched. Test: the same pattern on both.
+- A bold, reordered or wrapped copy: matched. Test: the pattern on each wording, and a wrapped copy run through the check.
+- A link to the home, or a rule about another branch: not matched. Test: the same pattern on both.

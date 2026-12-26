@@ -127,5 +127,12 @@
     "home": "shared/agents/voice.md",
     "section": "Chris's own words",
     "pattern": "A rejected phrase never comes back reworded"
+  },
+  {
+    "name": "the vault repo is read-only",
+    "home": "shared/agents/vault.md",
+    "section": "🚫 The vault repo is READ-ONLY",
+    "pattern": "vault repo is \\**read-only|(?:write|commit|push)[^.]{0,20} open a PR to [^.]{0,20}vault",
+    "flags": "i"
   }
 ]

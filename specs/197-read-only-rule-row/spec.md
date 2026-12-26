@@ -11,6 +11,6 @@
 
 ## Success criteria
 
-- [ ] `rules.json` has a row for the read-only rule, with `shared/agents/vault.md` as its home, and its pattern matches the home's wording and the known copy.
-- [ ] A doc that only links to `vault.md` passes.
-- [ ] **Runnable:** `jq -e 'any(.[]; .home == "shared/agents/vault.md")' .github/actions/repo-standard/rules.json` exits 0. It exits 1 on `develop` today.
+- [x] `rules.json` has a row for the read-only rule, with `shared/agents/vault.md` as its home, and its pattern matches the home's wording and the known copy.
+- [x] A doc that only links to `vault.md` passes.
+- [x] **Runnable:** `jq -e 'any(.[]; .home == "shared/agents/vault.md")' .github/actions/repo-standard/rules.json` exits 0. It exits 1 on `develop` today.
