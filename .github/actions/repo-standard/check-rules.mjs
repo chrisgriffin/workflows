@@ -88,9 +88,16 @@ for (const r of RULES) {
   const marker = new RegExp(r.pattern, (r.flags || "").replace(/[gy]/g, ""))
   if (existsSync(r.home)) {
     const lines = readFileSync(r.home, "utf8").split("\n")
-    if (!lines.some(l => l.trimEnd() === `## ${r.section}`))
+    const heading = l => l.trimEnd() === `## ${r.section}`
+    // The heading is left out: one that matches its own pattern would
+    // otherwise state the rule after its body is gone.
+    const body = lines
+      .filter(l => !heading(l))
+      .join(" ")
+      .replace(/\s+/g, " ")
+    if (!lines.some(heading))
       fail(r.home, `has no "## ${r.section}" line, the home of "${r.name}".`)
-    else if (!marker.test(read(r.home)))
+    else if (!marker.test(body))
       fail(r.home, `§ ${r.section} no longer states "${r.name}".`)
   } else if (homesHere && scannedPath(r.home))
     fail(

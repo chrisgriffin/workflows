@@ -384,6 +384,32 @@ describe("check-rules.mjs", () => {
     expect(noRule.out).toContain(`no longer states "${rule.name}"`)
   })
 
+  it("never lets a home's heading state its rule: every row fails a home that keeps only the heading", () => {
+    for (const r of RULES) {
+      const out = node(
+        "check-rules.mjs",
+        (() => {
+          const dir = tmp("rules-scan-heading-")
+          mkdirSync(dirname(join(dir, r.home)), { recursive: true })
+          writeFileSync(
+            join(dir, r.home),
+            `# Home\n\n## ${r.section}\n\nNothing here.\n`,
+          )
+          return dir
+        })(),
+        { PATHS: r.home },
+      )
+      expect(out.code).toBe(1)
+      expect(out.out).toContain(`no longer states "${r.name}"`)
+    }
+    const vault = RULES.find(r => r.home === "shared/agents/vault.md")
+    const kept = run(vault.home, {
+      [vault.home]: `# Vault\n\n## ${vault.section}\n\nNever push, commit or open a PR to \`czg-vault\`.\n`,
+    })
+    expect(kept.out).not.toContain("::error")
+    expect(kept.code).toBe(0)
+  })
+
   it("fails a named path that is not in the checkout", () => {
     const r = run("notes gone", { "notes/a.md": "x" })
     expect(r.code).toBe(1)
