@@ -662,7 +662,11 @@ process.stdout.write(String(read.code))
         "npm error code E404\nnpm error see log\n",
         "npm error code E404",
       ],
-      ["vsce crashes", "one\nTypeError: boom\n", "TypeError: boom"],
+      [
+        "vsce crashes",
+        "/x/vsce.js:1\nboom()\n^\n\nTypeError: boom\n    at x.js:1:1\n\nNode.js v22.1.0\n",
+        "(TypeError: boom)",
+      ],
       ["nothing is printed", "", "no output"],
     ])("gives what there is as the reason when %s", (_, oidcSays, why) => {
       const r = runStep({ vsce: "v-pat", oidc: true, oidcExit: 1, oidcSays })
@@ -690,6 +694,13 @@ process.stdout.write(String(read.code))
       expect(pins).toHaveLength(2)
       expect(new Set(pins).size).toBe(1)
       expect(pins[0]).toMatch(/^4\.\d+\.\d+$/)
+    })
+
+    it("runs vsce on Node 22 whatever Node the caller builds with", () => {
+      const node = job.steps.find(s =>
+        s.uses?.startsWith("actions/setup-node@"),
+      )
+      expect(node.with["node-version"]).toBe("22")
     })
   })
 
@@ -987,12 +998,14 @@ process.stdout.write(String(read.code))
     })
 
     // A job the timeout kills mid-poll reports neither MISSING nor UNCHECKED.
+    // Ten minutes over: setup, the publishes, and a trusted attempt that hangs
+    // to Node's own five-minute limit before the stored token goes (#195).
     it("fits the whole bound inside the job's timeout, publishes included", () => {
       const tries = Number(publish.run.match(/READ_BACK_TRIES=(\d+)/)[1])
       const wait = Number(publish.run.match(/READ_BACK_WAIT=(\d+)/)[1])
       const maxTime = Number(publish.run.match(/--max-time (\d+)/)[1])
       const worst = (tries - 1) * wait + tries * 2 * maxTime
-      expect(job["timeout-minutes"] * 60).toBeGreaterThan(worst + 5 * 60)
+      expect(job["timeout-minutes"] * 60).toBeGreaterThan(worst + 10 * 60)
     })
   })
 })

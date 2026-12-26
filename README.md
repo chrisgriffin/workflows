@@ -220,8 +220,9 @@ VS Code extension to the Marketplace and Open VSX.
   and under Trusted Publishing create a policy with the caller's repository
   owner, repository and stub filename (for example
   `create-github-release.yml`), and no environment. Then grant
-  `id-token: write` beside `contents: write` in the stub. The job needs
-  `node_version` 22 or later. Microsoft's
+  `id-token: write` beside `contents: write` in the stub. For a
+  private repository, Microsoft says to run the stub within 48 hours of
+  creating the policy, so create it just before a release. Microsoft's
   [guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
   does not say whether a policy matches when the stub calls a reusable
   workflow, as every stub here does, so keep `VSCE_PAT` until a release has
@@ -229,8 +230,9 @@ VS Code extension to the Marketplace and Open VSX.
 - With that grant, trusted publishing goes first and `VSCE_PAT` is the
   fallback. When trusted publishing fails and the stub passes `VSCE_PAT`, the
   job publishes with it, stays green, and leaves a warning on the run with the
-  reason. With no `VSCE_PAT`, the job fails with that reason. Without the
-  grant, `VSCE_PAT` is the only way to publish.
+  reason. With no `VSCE_PAT`, the job fails with that reason, so a stub that
+  grants it for Open VSX needs a Marketplace policy too. Without the grant,
+  `VSCE_PAT` is the only way to publish.
 - `VSCE_PAT` is a global Azure DevOps PAT (organization "All accessible
   organizations"), which Microsoft retires on 2027-01-27. After that only
   trusted publishing works; remove the secret. Until a caller has it, someone
@@ -255,6 +257,9 @@ VS Code extension to the Marketplace and Open VSX.
   caller's `build_command` and whatever it installs included, not only the
   publish step, so any of them can request the ID token the Marketplace and
   Open VSX accept.
+
+An extension already on Open VSX, with both trusted publishing setups above
+done (a first release to Open VSX passes `OVSX_PAT` too):
 
 ```yaml
 jobs:

@@ -88,8 +88,7 @@ on:
           write` publishes by trusted publishing: to the Marketplace first,
           with its `VSCE_PAT` secret as the fallback, and to Open VSX when it
           passes no `OVSX_PAT` secret. Without the grant, each registry needs
-          its secret. The Marketplace publish needs `node_version` 22 or
-          later. Empty (the default) publishes nothing.
+          its secret. Empty (the default) publishes nothing.
         required: false
         type: string
         default: ""
@@ -364,8 +363,9 @@ jobs:
   # Each token reaches the step through the caller's named `secrets:` entry
   # and its tool reads it from the environment (`VSCE_PAT`, `OVSX_PAT`), so
   # no token is ever on a command line. vsce is pinned to an exact 4.x, the
-  # first major with trusted publishing (it needs Node 22) and the one the
-  # fleet's extension packages with, and ovsx to an exact version.
+  # first major with trusted publishing and the one the fleet's extension
+  # packages with, and ovsx to an exact version. vsce 4 needs Node 22, so the
+  # job runs on it whatever `node_version` the caller builds with.
   #
   # #195. A caller granting `id-token: write` publishes to the Marketplace by
   # trusted publishing first (`vsce publish --oidc`): the run's ID token,
@@ -397,9 +397,10 @@ jobs:
   # publish, and a re-run checks again. A registry this run skipped is not asked.
   # The timeout holds that bound for one extension identity (publisher/name/
   # version) with every try hanging to curl's --max-time, on top of the
-  # publishes: a job killed mid-poll would report neither word. Packages of one
-  # identity, such as one extension's platform-specific .vsix files, are read
-  # once. Each further identity a caller's glob matches adds 2 x 20 x 15s to the
+  # publishes and of a trusted attempt that hangs before its fallback: a job
+  # killed mid-poll would report neither word. Packages of one identity, such
+  # as one extension's platform-specific .vsix files, are read once. Each
+  # further identity a caller's glob matches adds 2 x 20 x 15s to the
   # worst case, so a caller publishing more than one extension needs the timeout
   # raised first.
   # Run by hand: the caller's release stub also takes `workflow_dispatch`,
@@ -440,11 +441,11 @@ jobs:
     needs: release
     if: inputs.marketplace_packages != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: ${{ inputs.node_version }}
+          node-version: "22"
 
       - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
 
@@ -488,7 +489,7 @@ jobs:
               env -u VSCE_PAT -u OVSX_PAT npx --yes "$VSCE" publish --oidc --skip-duplicate --packagePath $PACKAGES 2>&1 |
                 sed 's/^::error::/vsce error: /' | tee "$SAID"
               [ "${PIPESTATUS[0]}" -ne 0 ] || return 0
-              WHY=$(grep -m 1 -E '^(vsce|npm) error' "$SAID" || tail -n 1 "$SAID")
+              WHY=$(grep -m 1 -E '^((vsce|npm) error|[A-Za-z]*Error:)' "$SAID" || tail -n 1 "$SAID")
               WHY="Trusted publishing to the VS Code Marketplace was refused or failed (${WHY:-no output})"
               if [ -z "$VSCE_PAT" ]; then
                 echo "::error::$WHY, and there is no VSCE_PAT secret on $REPO to fall back to. Check the publisher's Trusted Publishing policy."
