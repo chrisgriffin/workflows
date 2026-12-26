@@ -4,7 +4,7 @@ The reusable GitHub Actions workflows and composite actions every repo in the
 fleet calls, public so a public caller can use them.
 How it works, for a person: [`README.md`](README.md).
 
-The fleet rules (spec, branch, commit, PR, and how a CI stub on [chrisgriffin/workflows](https://github.com/chrisgriffin/workflows) couples to check names and rulesets) are the fleet's shared `build.md` and `_conventions.md`, laid as `.agents/` where the build loop runs; this file never restates them.
+The fleet rules (spec, branch, commit, PR, and how a CI stub on [chrisgriffin/workflows](https://github.com/chrisgriffin/workflows) couples to check names and rulesets) are the fleet's shared `build.md`, `README.md` and `issue-filing.md`, laid as `.agents/` where the build loop runs; this file never restates them.
 
 ## Verify gate
 

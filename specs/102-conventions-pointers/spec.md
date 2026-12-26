@@ -10,8 +10,8 @@ The build loop no longer lays `_conventions.md`. Its rules now live in docs it d
 
 The issue's `Done means`, verbatim:
 
-- [ ] No live doc or comment in this repo names the retired conventions doc; each pointer names the laid doc that now holds the rule. Spec folders, which record history, are left as they are.
-- [ ] **Runnable:** `git grep -n "_conventions\.md" -- . ':!specs' ':!CHANGELOG.md'` prints nothing and exits 1.
+- [x] No live doc or comment in this repo names the retired conventions doc; each pointer names the laid doc that now holds the rule. Spec folders, which record history, are left as they are.
+- [x] **Runnable:** `git grep -n "_conventions\.md" -- . ':!specs' ':!CHANGELOG.md'` prints nothing and exits 1.
 
 ## Out of scope
 
