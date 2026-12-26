@@ -21,8 +21,8 @@ The `marketplace` job publishes with a stored Azure DevOps token, `VSCE_PAT`, wh
 
 ## Success criteria
 
-- [ ] When the caller grants `id-token: write`, the Marketplace publish tries trusted publishing first; when it goes through, the stored token is not used.
-- [ ] When trusted publishing fails and the caller passes `VSCE_PAT`, the run publishes with that token, stays green, and carries a warning that says why trusted publishing failed. With no `VSCE_PAT`, the job fails with that reason, and Open VSX is still published.
-- [ ] A version already on the Marketplace counts as published on both routes, and what the workflow does for Open VSX is unchanged.
-- [ ] The workflow's comments and input descriptions, the README and the tests describe that behavior and the January 27, 2027 date, and the README says how to create the Marketplace policy.
-- [ ] **Runnable:** `npx jest test/create-github-release.test.js -t "Marketplace trusted publishing" 2>&1 | grep -qE "^Tests:.* [1-9][0-9]* passed"` exits 0. The work adds that test; it exits 1 on `develop` today.
+- [x] When the caller grants `id-token: write`, the Marketplace publish tries trusted publishing first; when it goes through, the stored token is not used.
+- [x] When trusted publishing fails and the caller passes `VSCE_PAT`, the run publishes with that token, stays green, and carries a warning that says why trusted publishing failed. With no `VSCE_PAT`, the job fails with that reason, and Open VSX is still published.
+- [x] A version already on the Marketplace counts as published on both routes, and what the workflow does for Open VSX is unchanged.
+- [x] The workflow's comments and input descriptions, the README and the tests describe that behavior and the January 27, 2027 date, and the README says how to create the Marketplace policy.
+- [x] **Runnable:** `npx jest test/create-github-release.test.js -t "Marketplace trusted publishing" 2>&1 | grep -qE "^Tests:.* [1-9][0-9]* passed"` exits 0. The work adds that test; it exits 1 on `develop` today.
