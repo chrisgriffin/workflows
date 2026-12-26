@@ -84,10 +84,12 @@ on:
         description: >-
           Glob of packaged VS Code extensions (`./*.vsix`), matched against
           the Release's own assets, to publish after the release to the VS
-          Code Marketplace with the caller's `VSCE_PAT` secret and to Open
-          VSX with its `OVSX_PAT` secret, or with trusted publishing when it
-          passes none and grants `id-token: write`. Empty (the default)
-          publishes nothing.
+          Code Marketplace and to Open VSX. A caller granting `id-token:
+          write` publishes by trusted publishing: to the Marketplace first,
+          with its `VSCE_PAT` secret as the fallback, and to Open VSX when it
+          passes no `OVSX_PAT` secret. Without the grant, each registry needs
+          its secret. The Marketplace publish needs `node_version` 22 or
+          later. Empty (the default) publishes nothing.
         required: false
         type: string
         default: ""
@@ -114,9 +116,10 @@ on:
       VSCE_PAT:
         description: >-
           The VS Code Marketplace publisher token, a global Azure DevOps PAT,
-          read only when `marketplace_packages` is set. A caller publishing
-          nothing passes nothing. Microsoft retires global PATs on
-          2026-12-01 (README).
+          read only when `marketplace_packages` is set, and used only when
+          the caller does not grant `id-token: write` or trusted publishing
+          fails. A caller publishing nothing passes nothing. Microsoft retires
+          global PATs on 2027-01-27 (README).
         required: false
       OVSX_PAT:
         description: >-
@@ -163,7 +166,7 @@ jobs:
       # environment is not token-free: it carries NODE_AUTH_TOKEN (below)
       # and, when the caller grants `id-token: write`, the runner's ID-token
       # request variables, so build_command and whatever it installs can
-      # request the ID token Open VSX accepts (#31, README).
+      # request the ID token the Marketplace and Open VSX accept (#31, README).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -360,8 +363,22 @@ jobs:
   #
   # Each token reaches the step through the caller's named `secrets:` entry
   # and its tool reads it from the environment (`VSCE_PAT`, `OVSX_PAT`), so
-  # no token is ever on a command line. vsce is pinned to an exact 3.x, the
-  # major the fleet's extension packages with, and ovsx to an exact version.
+  # no token is ever on a command line. vsce is pinned to an exact 4.x, the
+  # first major with trusted publishing (it needs Node 22) and the one the
+  # fleet's extension packages with, and ovsx to an exact version.
+  #
+  # #195. A caller granting `id-token: write` publishes to the Marketplace by
+  # trusted publishing first (`vsce publish --oidc`): the run's ID token,
+  # matched to a policy on the publisher's page, no stored secret. Microsoft
+  # retires the global PATs `VSCE_PAT` is one of on 2027-01-27. vsce never
+  # falls back by itself, so this step does: any failure of the trusted attempt
+  # publishes with `VSCE_PAT` when the caller passes one, under a warning with
+  # vsce's reason, so a policy that is missing or does not match never costs a
+  # release its Marketplace publish while a token works. `--skip-duplicate` on
+  # both makes that safe after a partial publish. With no `VSCE_PAT` the
+  # failure reds the job. The order is the reverse of Open VSX's below, where a
+  # stored token wins. Microsoft does not document which workflow the policy
+  # matches when a reusable one publishes; the caller's stub is what it names.
   #
   # #22. With no `OVSX_PAT`, a caller granting `id-token: write` publishes to
   # Open VSX by trusted publishing instead: no stored secret. Open VSX matches
@@ -461,11 +478,31 @@ jobs:
             fi
           }
           # $PACKAGES is deliberately unquoted below: a glob from the caller's input.
-          if [ -z "$VSCE_PAT" ]; then
-            echo "::notice::VS Code Marketplace publish skipped: no VSCE_PAT secret on $REPO."
-          else
+          VSCE=@vscode/vsce@4.1.1
+          marketplace() { # #195: trusted publishing, then the stored token (the job's comment above)
+            if [ -n "$OIDC" ]; then
+              SAID=$(mktemp)
+              # vsce reports its error as an `::error::` command, which would
+              # leave a red annotation on a run the stored token then saves.
+              # shellcheck disable=SC2086
+              env -u VSCE_PAT -u OVSX_PAT npx --yes "$VSCE" publish --oidc --skip-duplicate --packagePath $PACKAGES 2>&1 |
+                sed 's/^::error::/vsce error: /' | tee "$SAID"
+              [ "${PIPESTATUS[0]}" -ne 0 ] || return 0
+              WHY=$(grep -m 1 -E '^(vsce|npm) error' "$SAID" || tail -n 1 "$SAID")
+              WHY="Trusted publishing to the VS Code Marketplace was refused or failed (${WHY:-no output})"
+              if [ -z "$VSCE_PAT" ]; then
+                echo "::error::$WHY, and there is no VSCE_PAT secret on $REPO to fall back to. Check the publisher's Trusted Publishing policy."
+                return 1
+              fi
+              echo "::warning::$WHY. Publishing with the stored VSCE_PAT instead, which Microsoft retires on 2027-01-27: check the publisher's Trusted Publishing policy before then."
+            fi
             # shellcheck disable=SC2086
-            publish_to VS-Code-Marketplace env -u OVSX_PAT npx --yes @vscode/vsce@3.9.2 publish --skip-duplicate --packagePath $PACKAGES
+            env -u OVSX_PAT npx --yes "$VSCE" publish --skip-duplicate --packagePath $PACKAGES
+          }
+          if [ -z "$VSCE_PAT" ] && [ -z "$OIDC" ]; then
+            echo "::notice::VS Code Marketplace publish skipped: no VSCE_PAT secret, and no id-token: write, on $REPO."
+          else
+            publish_to VS-Code-Marketplace marketplace
           fi
           if [ -n "$OVSX_PAT" ]; then
             # shellcheck disable=SC2086

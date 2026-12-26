@@ -5,7 +5,8 @@
  * `hotfix/*` PR lands on main: reads the version, cuts that section out of
  * CHANGELOG.md, creates the Release and tag, then the optional publishes.
  * The shell that decides something (the awk that cuts the notes, the
- * Marketplace job's no-token skips, publishes and read-back) runs here.
+ * Marketplace job's no-token skips, publishes, token fallback and read-back)
+ * runs here.
  */
 const { readFileSync, mkdtempSync, writeFileSync, chmodSync } = require("fs")
 const { execSync, spawnSync } = require("child_process")
@@ -295,9 +296,10 @@ ${h2}
 
 // ---------------------------------------------------------------------------
 // The `marketplace` job (ops#1358, #16): publishes to the VS Code Marketplace
-// (`VSCE_PAT`) and Open VSX (`OVSX_PAT`). Which caller publishes is its
+// (trusted publishing, else `VSCE_PAT`: #195) and Open VSX (`OVSX_PAT`, else
+// trusted publishing: #22). Which caller publishes is its
 // `marketplace_packages` input, and the job must tell apart "publishes
-// nothing" (the job never starts) and "no token yet" (a notice per
+// nothing" (the job never starts) and "no way to yet" (a notice per
 // registry), or the day a token lands nobody can tell whether publishing
 // started. It is its own job, reading the .vsix off the Release by version,
 // so re-running a failed publish retries it even though the Release exists.
@@ -324,13 +326,19 @@ describe("the marketplace job", () => {
   const VSCE_FOUND = gallery([{ versions: [{ version: "0.1.0" }] }])
   const VSCE_ABSENT = gallery([])
   const VSCE_OLDER = gallery([{ versions: [{ version: "0.0.9" }] }])
+  // What vsce 4.1.1 prints under GitHub Actions when the Marketplace refuses
+  // the ID token, with the refusal the live endpoint answers.
+  const REASON =
+    'Marketplace OIDC token exchange failed with 401 Unauthorized: {"userMessage":"The token could not be exchanged for the specified publisher.","publisherName":"pub"}'
+  const REFUSED = `npm warn deprecated something\n::error::${REASON}\n`
   const DOWN = { down: true }
   const BUSY = { code: 503, body: "<html>Service Unavailable</html>" }
 
   // The step's script run the way the runner would (`bash -e`, its env),
   // with `gh`, `npx`, `unzip`, `curl` and `sleep` stubbed: `gh release
   // download` drops the Release's .vsix into --dir; npx logs each tool's
-  // arguments and the tokens it saw, and exits with that tool's code; unzip
+  // arguments and the tokens it saw, and exits with that tool's code, or with
+  // `oidcExit` after printing `oidcSays` for a `vsce publish --oidc`; unzip
   // prints the .vsix's manifest; curl answers from `ovsxReads` or `vsceReads`
   // in turn, the last answer repeating; sleep only logs, so a test of the
   // polling bound takes no time. `tries` shortens the bound for a test about
@@ -341,6 +349,8 @@ describe("the marketplace job", () => {
     oidc = false,
     vsceExit = 0,
     ovsxExit = 0,
+    oidcExit = 0,
+    oidcSays = oidcExit ? REFUSED : "",
     ovsxReads = [OVSX_FOUND],
     vsceReads = [VSCE_FOUND],
     unzipExit = 0,
@@ -354,10 +364,12 @@ describe("the marketplace job", () => {
       join(bin, "gh"),
       `#!/bin/sh\necho "gh $*" >> "${log}"\nwhile [ $# -gt 0 ]; do [ "$1" = --dir ] && for f in ${vsixes.join(" ")}; do : > "$2/$f"; done; shift; done\n`,
     )
+    const says = join(bin, "oidc-says")
+    writeFileSync(says, oidcSays)
     writeFileSync(
       join(bin, "npx"),
       `#!/bin/sh\necho "npx $* vsce_pat=$VSCE_PAT ovsx_pat=$OVSX_PAT" >> "${log}"\n` +
-        `case "$2" in @vscode/vsce@*) exit ${vsceExit};; ovsx@*) exit ${ovsxExit};; esac\n`,
+        `case "$2 $4" in "@vscode/vsce@"*" --oidc") cat "${says}"; exit ${oidcExit};; "@vscode/vsce@"*) exit ${vsceExit};; ovsx@*) exit ${ovsxExit};; esac\n`,
     )
     writeFileSync(
       join(bin, "unzip"),
@@ -421,6 +433,8 @@ process.stdout.write(String(read.code))
 
   const VSCE =
     /^npx --yes @vscode\/vsce@\d+\.\d+\.\d+ publish --skip-duplicate --packagePath \.\/ext-0\.1\.0\.vsix /m
+  const VSCE_TRUSTED =
+    /^npx --yes @vscode\/vsce@\d+\.\d+\.\d+ publish --oidc --skip-duplicate --packagePath \.\/ext-0\.1\.0\.vsix /m
   const OVSX =
     /^npx --yes ovsx@\d+\.\d+\.\d+ publish --skip-duplicate --packagePath \.\/ext-0\.1\.0\.vsix /m
 
@@ -499,7 +513,7 @@ process.stdout.write(String(read.code))
       { ovsx: "o-pat" },
       OVSX,
       VSCE,
-      /VS Code Marketplace publish skipped: no VSCE_PAT/,
+      /::notice::VS Code Marketplace publish skipped: no VSCE_PAT secret, and no id-token: write, on o\/r/,
     ],
     [
       "OVSX_PAT",
@@ -555,12 +569,13 @@ process.stdout.write(String(read.code))
       expect(r.out).not.toMatch(/Open VSX publish skipped/)
     })
 
-    it("needs no token at all: the ID token alone gets past the early skip", () => {
+    it("needs no token at all: the ID token alone publishes to both", () => {
       const r = runStep({ oidc: true })
       expect(r.status).toBe(0)
       expect(r.calls).toMatch(/^gh release download v0\.1\.0 /m)
+      expect(r.calls).toMatch(VSCE_TRUSTED)
       expect(r.calls).toMatch(TRUSTED)
-      expect(r.out).toMatch(/VS Code Marketplace publish skipped: no VSCE_PAT/)
+      expect(r.out).not.toMatch(/publish skipped/)
     })
 
     it("uses OVSX_PAT when both are there, so a first publish still works", () => {
@@ -574,13 +589,107 @@ process.stdout.write(String(read.code))
       const r = runStep({ vsce: "v-pat", oidc: true, ovsxExit: 1 })
       expect(r.status).not.toBe(0)
       expect(r.out).toMatch(/Publish failed: Open-VSX$/m)
-      expect(r.calls).toMatch(VSCE)
+      expect(r.calls).toMatch(VSCE_TRUSTED)
     })
 
     it("adds no permissions: key, so the caller's grant is the only switch", () => {
       expect(doc.permissions).toBeUndefined()
       for (const j of Object.values(doc.jobs))
         expect(j.permissions).toBeUndefined()
+    })
+  })
+
+  // #195: Microsoft retires the global tokens `VSCE_PAT` is one of on
+  // 2027-01-27. Unlike Open VSX, the ID token goes first and a stored token is
+  // the fallback: a Marketplace policy that is missing or does not match never
+  // costs a release its Marketplace publish while a token still works.
+  describe("Marketplace trusted publishing", () => {
+    const WARNING = /^::warning::.*$/gm
+    const ERROR = /^::error::.*$/gm
+
+    it("publishes with the ID token first, and leaves a stored token unread", () => {
+      const r = runStep({ vsce: "v-pat", oidc: true })
+      expect(r.status).toBe(0)
+      expect(r.calls).toMatch(VSCE_TRUSTED)
+      expect(r.calls).toMatch(/vsce@.* --oidc .* vsce_pat= ovsx_pat=$/m)
+      expect(r.calls).not.toMatch(VSCE)
+      expect(r.out).not.toMatch(/^::(warning|error|notice)::/m)
+      expect(r.out).toMatch(/^Verified: VS-Code-Marketplace pub\/ext 0\.1\.0$/m)
+    })
+
+    it("falls back to VSCE_PAT when refused: green, one warning with the reason, no error", () => {
+      const r = runStep({ vsce: "v-pat", oidc: true, oidcExit: 1 })
+      expect(r.status).toBe(0)
+      expect(r.calls.search(VSCE_TRUSTED)).toBeGreaterThan(-1)
+      expect(r.calls.search(VSCE)).toBeGreaterThan(r.calls.search(VSCE_TRUSTED))
+      expect(r.calls).toMatch(
+        /vsce@\S+ publish --skip.* vsce_pat=v-pat ovsx_pat=$/m,
+      )
+      const warnings = r.out.match(WARNING)
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain(REASON)
+      expect(warnings[0]).toMatch(/refused or failed.*VSCE_PAT.*2027-01-27/)
+      // vsce's own ::error:: would put a red annotation on a green run.
+      expect(r.out).not.toMatch(ERROR)
+      expect(r.out).toMatch(/^Verified: VS-Code-Marketplace pub\/ext 0\.1\.0$/m)
+    })
+
+    it("fails with the reason when refused with no VSCE_PAT, and still publishes to Open VSX", () => {
+      const r = runStep({ oidc: true, oidcExit: 1 })
+      expect(r.status).not.toBe(0)
+      expect(r.calls).not.toMatch(VSCE)
+      expect(r.calls).toMatch(TRUSTED)
+      const errors = r.out.match(ERROR)
+      expect(errors).toHaveLength(2)
+      expect(errors[0]).toContain(REASON)
+      expect(errors[0]).toMatch(/no VSCE_PAT/)
+      expect(errors[1]).toMatch(/Publish failed: VS-Code-Marketplace$/)
+      expect(r.out).not.toMatch(/^::(notice|warning)::/m)
+      expect(r.out).toMatch(/^Verified: Open-VSX pub\/ext 0\.1\.0$/m)
+    })
+
+    it("fails when both routes are refused, and still publishes to Open VSX", () => {
+      const r = runStep({ vsce: "v", oidc: true, oidcExit: 1, vsceExit: 1 })
+      expect(r.status).not.toBe(0)
+      expect(r.out.match(WARNING)).toHaveLength(1)
+      expect(r.out).toMatch(/Publish failed: VS-Code-Marketplace$/m)
+      expect(r.calls).toMatch(TRUSTED)
+    })
+
+    it.each([
+      [
+        "npm cannot fetch vsce",
+        "npm error code E404\nnpm error see log\n",
+        "npm error code E404",
+      ],
+      ["vsce crashes", "one\nTypeError: boom\n", "TypeError: boom"],
+      ["nothing is printed", "", "no output"],
+    ])("gives what there is as the reason when %s", (_, oidcSays, why) => {
+      const r = runStep({ vsce: "v-pat", oidc: true, oidcExit: 1, oidcSays })
+      expect(r.status).toBe(0)
+      expect(r.out.match(WARNING)[0]).toContain(why)
+    })
+
+    it("never tries the ID token without the caller's grant", () => {
+      const r = runStep({ vsce: "v-pat", ovsx: "o-pat" })
+      expect(r.calls).toMatch(VSCE)
+      expect(r.calls).not.toMatch(/--oidc/)
+      expect(r.out).not.toMatch(WARNING)
+    })
+
+    it("publishes to Open VSX with OVSX_PAT whatever the Marketplace does", () => {
+      const r = runStep({ vsce: "v", ovsx: "o-pat", oidc: true, oidcExit: 1 })
+      expect(r.status).toBe(0)
+      expect(r.calls).toMatch(OVSX)
+      expect(r.calls).toMatch(/ovsx@.* vsce_pat= ovsx_pat=o-pat$/m)
+    })
+
+    it("pins one vsce 4 for both routes: --oidc arrived in 4.0.0", () => {
+      const r = runStep({ vsce: "v-pat", oidc: true, oidcExit: 1 })
+      const pins = [...r.calls.matchAll(/@vscode\/vsce@(\S+)/g)].map(m => m[1])
+      expect(pins).toHaveLength(2)
+      expect(new Set(pins).size).toBe(1)
+      expect(pins[0]).toMatch(/^4\.\d+\.\d+$/)
     })
   })
 
