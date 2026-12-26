@@ -183,10 +183,11 @@ VS Code extension to the Marketplace and Open VSX.
   other repos `uses:` by tag).
 - Secrets: `NPM_TOKEN` (only with `npm_registry_url`: the public npm
   registry needs it, GitHub Packages does not), `VSCE_PAT` and `OVSX_PAT`
-  (only with `marketplace_packages`; `OVSX_PAT` not with trusted publishing,
-  below). All optional, passed by name.
+  (only with `marketplace_packages`; with trusted publishing, below,
+  `VSCE_PAT` is a fallback and `OVSX_PAT` is not passed). All optional,
+  passed by name.
 - The stub grants `contents: write` (`packages: write` to publish to GitHub
-  Packages).
+  Packages, `id-token: write` for trusted publishing).
 - The npm publish runs in the release job, right after the Release is
   created, against `npm_registry_url`. It authenticates with `NPM_TOKEN`
   when the caller passed one, else with the automatic `GITHUB_TOKEN`, which
@@ -195,11 +196,11 @@ VS Code extension to the Marketplace and Open VSX.
   repository secret, as the stub below passes `VSCE_PAT`.
 - Publishing is its own job, after the release: it downloads the Release's
   assets matching `marketplace_packages` and publishes them to each registry
-  it can publish to: the Marketplace with `VSCE_PAT`, Open VSX with
-  `OVSX_PAT` or trusted publishing, with `vsce publish --skip-duplicate` and
-  `ovsx publish --skip-duplicate`. A registry with no way to publish is
-  skipped with a notice; the two are independent, and the job fails if either publish
-  failed. A failed publish is retried by re-running the run; the job reads
+  it can publish to: the Marketplace with trusted publishing or `VSCE_PAT`,
+  Open VSX with `OVSX_PAT` or trusted publishing, with
+  `vsce publish --skip-duplicate` and `ovsx publish --skip-duplicate`. A
+  registry with no way to publish is skipped with a notice; the two are
+  independent, and the job fails if either publish failed. A failed publish is retried by re-running the run; the job reads
   the `.vsix` back off the Release, which already exists, and a version
   already on a registry counts as published.
 - After publishing, the job asks each registry it published to for that
@@ -213,11 +214,30 @@ VS Code extension to the Marketplace and Open VSX.
   bound for one extension (packages of one extension, such as its
   platform-specific `.vsix` files, are read once); a caller publishing more
   than one extension needs the timeout raised first.
+- Marketplace trusted publishing signs in with the run's GitHub OIDC ID
+  token, so no secret is stored. To turn it on, open the publisher at
+  [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage),
+  and under Trusted Publishing create a policy with the caller's repository
+  owner, repository and stub filename (for example
+  `create-github-release.yml`), and no environment. Then grant
+  `id-token: write` beside `contents: write` in the stub. For a
+  private repository, Microsoft says to run the stub within 48 hours of
+  creating the policy, so create it just before a release. Microsoft's
+  [guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
+  does not say whether a policy matches when the stub calls a reusable
+  workflow, as every stub here does, so keep `VSCE_PAT` until a release has
+  published without the warning below.
+- With that grant, trusted publishing goes first and `VSCE_PAT` is the
+  fallback. When trusted publishing fails and the stub passes `VSCE_PAT`, the
+  job publishes with it, stays green, and leaves a warning on the run with the
+  reason. With no `VSCE_PAT`, the job fails with that reason, so a stub that
+  grants it for Open VSX needs a Marketplace policy too. Without the grant,
+  `VSCE_PAT` is the only way to publish.
 - `VSCE_PAT` is a global Azure DevOps PAT (organization "All accessible
-  organizations"), which Microsoft retires on 2026-12-01. After that the PAT
-  stops working; remove the secret, and the caller uploads the Release's
-  `.vsix` by hand with "Update" on its extension at
-  [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage).
+  organizations"), which Microsoft retires on 2027-01-27. After that only
+  trusted publishing works; remove the secret. Until a caller has it, someone
+  uploads the Release's `.vsix` by hand with "Update" on its extension at the
+  same page.
 - `OVSX_PAT` is an Open VSX access token, from the caller's
   [open-vsx.org](https://open-vsx.org) user settings. The namespace must
   already exist and match the extension's `publisher`
@@ -231,11 +251,15 @@ VS Code extension to the Marketplace and Open VSX.
   owner, repository and filename (for example
   `create-github-release.yml`). Then grant `id-token: write` beside
   `contents: write` in the stub and stop passing `OVSX_PAT`. A token, when
-  passed, still wins. Open VSX trusts any ref that runs the registered
-  stub, and any step in that run: the grant reaches every step of the
-  release run, the caller's `build_command` and whatever it installs
-  included, not only the Open VSX publish step, so any of them can request
-  the ID token Open VSX accepts.
+  passed, still wins on Open VSX, the reverse of the Marketplace. Open VSX
+  trusts any ref that runs the registered stub.
+- The `id-token: write` grant reaches every step of the release run, the
+  caller's `build_command` and whatever it installs included, not only the
+  publish step, so any of them can request the ID token the Marketplace and
+  Open VSX accept.
+
+An extension already on Open VSX, with both trusted publishing setups above
+done (a first release to Open VSX passes `OVSX_PAT` too):
 
 ```yaml
 jobs:
@@ -243,6 +267,7 @@ jobs:
     if: github.event.pull_request.merged == true
     permissions:
       contents: write
+      id-token: write
     uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop
     with:
       build_command: npm ci && npm run package
@@ -250,7 +275,6 @@ jobs:
       marketplace_packages: ./*.vsix
     secrets:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
-      OVSX_PAT: ${{ secrets.OVSX_PAT }}
 ```
 
 - A version the registry already has is skipped, green. The retry, for a
@@ -356,8 +380,11 @@ jobs:
 
 ## `_reusable-sync-main-to-develop.yml` — the merge-back
 
-After every push to `main`, merges `main` into `develop`; a conflict, or a
-push the branch ruleset refuses, opens a PR instead of failing silently.
+After every push to `main`, puts `main` on `develop`, with no PR when every
+file that changes is `main`'s own. A conflict, a file that mixes both sides,
+or a push the branch ruleset keeps refusing opens a PR instead. A refused push
+is tried again from the newest `develop` for about 25 seconds, which leaves a
+GitHub App that may push there the time to do it.
 
 - Inputs: none.
 - Secrets: `TARGET_TOKEN` or `RELEASE_PR_TOKEN` (falls back to `GITHUB_TOKEN`).
@@ -429,7 +456,7 @@ each change.
 fixtures: the CI gate's scope, the repo standard's budget, docs check and
 docs sync, the release PR's
 version bump, PR list and changelog splice, the release's changelog cut and
-Marketplace publish and read-back, the sync's refused-push fallback, the mention
+Marketplace publish, token fallback and read-back, the sync's refused-push fallback, the mention
 hook's guard.
 `test/tmp.js` is the tmp-directory helper the CI gate suite imports.
 `test/workflows.test.js` pins what every file here follows: `workflow_call`
