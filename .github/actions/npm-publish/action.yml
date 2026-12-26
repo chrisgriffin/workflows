@@ -89,7 +89,10 @@ runs:
         CODE=0
         NODE_AUTH_TOKEN="" timeout -k 10 "$TRUSTED_LIMIT" npm publish "${args[@]}" --loglevel verbose 2>&1 |
           tee "$SAID" || CODE=${PIPESTATUS[0]}
-        [ "$CODE" -ne 0 ] || exit 0
+        if [ "$CODE" -eq 0 ]; then
+          echo "::notice::Published $NAME@$VERSION by trusted publishing. No stored token was used."
+          exit 0
+        fi
         if [ "$CODE" -eq 124 ] || [ "$CODE" -eq 137 ]; then
           WHY="timed out after ${TRUSTED_LIMIT}s"
         else

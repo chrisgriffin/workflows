@@ -37,6 +37,7 @@ npm error 403 403 Forbidden - PUT https://registry.npmjs.org/pkg - direct publis
 
 const WARNING = /^::warning::.*$/gm
 const ERROR = /^::error::.*$/gm
+const USED = /^::notice::Published pkg@1\.2\.3 by trusted publishing/m
 
 /** A step's script, run as a composite action's `shell: bash` runs it. */
 function bash(script, { cwd, env }) {
@@ -119,6 +120,9 @@ describe("trusted publishing on the public npm registry (#200)", () => {
       "npm publish --loglevel verbose token= id=unset",
     ])
     expect(r.out).not.toMatch(WARNING)
+    // What says the stored token can go: a skipped version has no warning
+    // either, so the absence of one proves nothing.
+    expect(r.out).toMatch(USED)
   })
 
   it("needs no stored token at all", () => {
@@ -149,6 +153,7 @@ describe("trusted publishing on the public npm registry (#200)", () => {
       expect(warnings[0]).toContain(reason)
       expect(warnings[0]).toContain("January 2027")
       expect(r.out).not.toMatch(ERROR)
+      expect(r.out).not.toMatch(USED)
     },
   )
 

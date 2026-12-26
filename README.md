@@ -218,22 +218,24 @@ VS Code extension to the Marketplace and Open VSX.
 - With that grant, trusted publishing goes first and `NPM_TOKEN` is the
   fallback. When trusted publishing fails and the stub passes `NPM_TOKEN`,
   the job publishes with it, stays green, and leaves a warning on the run with
-  the reason. With no `NPM_TOKEN`, the job fails with that reason. A release
-  with no warning used trusted publishing. Without the grant, `NPM_TOKEN` is
-  the only way to publish.
+  the reason. With no `NPM_TOKEN`, the job fails with that reason. A run
+  that used trusted publishing carries a notice saying so. Without the grant,
+  `NPM_TOKEN` is the only way to publish.
 - npm plans to
   [stop accepting direct publishes](https://docs.npmjs.com/about-access-tokens#direct-publishing-is-being-deprecated)
   with a stored token in January 2027, and a write token lasts 90 days at most
   until then. After that only trusted publishing works here; remove the
-  secret once a release has published without the warning.
+  secret once a run carries that notice.
 - A package's first publish cannot use trusted publishing: the setting is on
   the package's own page, so
   [the package must exist](https://docs.npmjs.com/cli/v11/commands/npm-trust).
   While npm accepts stored tokens, the first release publishes with an
   `NPM_TOKEN` allowed to create packages, and leaves the warning. After that,
   a maintainer publishes the first version from their own machine, signed in
-  with two-factor authentication, and the release skips it as already
-  published. Add the trusted publisher next, for the second release.
+  with two-factor authentication: check out the head of `release/next`, run
+  `npm publish`, and only then merge it, so the release finds the version
+  already published and skips it. Add the trusted publisher next, for the
+  second release.
 - npm signs a trusted publish from a public repository with provenance by
   itself. `npm_provenance` asks for it on the fallback too.
 - Publishing is its own job, after the release: it downloads the Release's
