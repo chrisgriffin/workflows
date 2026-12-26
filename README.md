@@ -356,8 +356,11 @@ jobs:
 
 ## `_reusable-sync-main-to-develop.yml` — the merge-back
 
-After every push to `main`, merges `main` into `develop`; a conflict, or a
-push the branch ruleset refuses, opens a PR instead of failing silently.
+After every push to `main`, puts `main` on `develop`, with no PR when every
+file that changes is `main`'s own. A conflict, a file that mixes both sides,
+or a push the branch ruleset keeps refusing opens a PR instead. A refused push
+is tried again from the newest `develop` for about 25 seconds, which leaves a
+GitHub App that may push there the time to do it.
 
 - Inputs: none.
 - Secrets: `TARGET_TOKEN` or `RELEASE_PR_TOKEN` (falls back to `GITHUB_TOKEN`).

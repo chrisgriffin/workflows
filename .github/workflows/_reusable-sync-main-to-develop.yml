@@ -5,52 +5,31 @@ name: (reusable) Sync main to develop
 # reusable workflows").
 #
 # After every push to main (a merged promotion PR), merge main back into develop
-# so the two branches never diverge. A bot's push to develop is refused
-# (ops#3034), so the merge opens a PR. When every file it changes is byte for
-# byte main's, the merge lane merges it itself (ops#3246). A clean merge can
-# still mix both sides inside one file (develop and main edited different hunks
-# of it), and a conflicting merge carries markers: both open a PR for Chris.
+# so the two branches never diverge. The merge is pushed straight to develop
+# when every file it changes is byte for byte main's. It opens a PR instead
+# when it conflicts, when it mixes both sides inside one file (develop and
+# main edited different hunks of it, which merges cleanly), or when develop's
+# ruleset keeps refusing the push.
+#
+# A refused push is tried again for about 25 seconds, each time from the
+# newest develop, never forced (workflows#194). That covers a develop that
+# moved during the run, and a caller whose ruleset lets only its own GitHub
+# App push: the App hears the same push to main and puts it on develop, and
+# the next round finds nothing left to do.
 #
 # Authenticates with TARGET_TOKEN, falling back to RELEASE_PR_TOKEN, falling
-# back to GITHUB_TOKEN (ops#429, ops#435). Every repo in the fleet carries one
-# of the two: a PAT with contents write on the repo.
+# back to GITHUB_TOKEN (ops#429, ops#435). The caller passes them by name, so
+# they are the CALLING repo's own secrets. None is sure to pass the ruleset:
+# it exempts only the actors it names, and being the repo's admin or owner is
+# not itself a bypass (ops#523). The token clones and is not persisted into
+# .git/config; each fetch and push authenticates per command.
 #
-# THAT CHAIN IS NOT ENOUGH, and the comment here used to claim it was —
-# "always resolves to a real, bypass-eligible PAT" (ops#523). A GitHub
-# ruleset only exempts actors it EXPLICITLY NAMES in `bypass_actors`; being
-# the repo's admin or owner is not itself a bypass. One target's `develop`
-# ruleset was tightened on 2026-08-22 with no bypass actors at all, so every
-# token in the chain is refused there. Do not restore
-# the old assumption; the push path below handles a refusal instead of
-# relying on it never happening. The caller passes them by name, so these
-# all resolve to the CALLING repo's own secrets, not ops's.
-#
-# The token clones and is not persisted into .git/config; the fetch and the
-# pushes below authenticate per command, as the release PR's push does.
-#
-# The re-merge (after `git merge --abort` restores develop) happens ON
-# develop — the branch is created afterwards, inside `open_sync_pr`. It hits
-# the IDENTICAL conflict every time — nothing changed between the abort
-# and the retry, so it's deterministic, not a race. `run:` executes under
-# `bash -e`, so unguarded that exit killed the step before `git push` or
-# `gh pr create` ever ran: the conflict path could never actually open a PR,
-# despite that being its whole reason to exist (ops#437). `if !` runs the
-# re-merge exempt from errexit;
-# committing the conflicted tree with `--no-edit` (reusing the merge's own
-# message) is what makes the PR exist at all — a conflicted merge commits
-# nothing on its own, and a branch identical to develop makes `gh pr create`
-# fail with "No commits between develop and $BRANCH". The conflict markers
-# ride along on purpose: they're the diff Chris resolves in the PR.
-#
-# The conflict path applies the `no-issue` label unconditionally — this PR
-# has no issue to close, and every repo in the fleet now requires the
-# issue-reference check on develop, so the label is what lets it merge at
-# all. --reviewer is requested as a SEPARATE, soft-failing step rather than
-# inline on `gh pr create`: the PR's author is the active token's actor, and
-# when that is the reviewer GitHub hard-rejects the request from a PR's own
-# author — that used to fail the whole `gh pr create` call inline, silently
-# leaving the conflict branch pushed with no PR at all. Only the conflict
-# PR requests him; a clean one asks him for nothing (workflows#148).
+# A conflict's PR carries the conflict markers on purpose: they are the diff
+# to resolve in it, and a branch identical to develop could open no PR at all
+# (ops#437). Every PR gets the `no-issue` label, as it has no issue to close.
+# The reviewer is requested in a SEPARATE, soft-failing step: GitHub rejects a
+# request from a PR's own author, and inline on `gh pr create` that failed the
+# whole call and left the branch pushed with no PR.
 
 on:
   workflow_call:
@@ -98,12 +77,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TARGET_TOKEN || secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          # The token enters git per push, as a header, never .git/config.
+          # The token enters git per command, as a header, never .git/config.
           AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
 
-          # Open a PR carrying whatever is on HEAD. Used by BOTH fallbacks: a
-          # conflicting merge, and a clean merge whose push `develop`'s ruleset
-          # refuses (ops#523). A second argument `review` requests Chris.
+          # Open a PR carrying whatever is on HEAD. A second argument `review`
+          # requests a reviewer.
           open_sync_pr() {
             BRANCH="sync/main-to-develop-$(TZ='America/Los_Angeles' date +%Y%m%d%H%M%S)"
             git checkout -b "$BRANCH"
@@ -118,57 +96,50 @@ jobs:
               --base develop \
               --head "$BRANCH"
             gh pr edit "$BRANCH" --add-label no-issue 2>/dev/null || true
-            # Only a PR whose files are not all main's needs Chris; one whose
-            # files are main's the merge lane merges itself (ops#3246).
             if [ "$2" = "review" ]; then
               gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
             fi
           }
 
-          if git merge origin/main --no-edit -m "chore: sync main to develop [skip-release]"; then
-            # ops#523: a clean merge can still be REFUSED at the push. A
-            # ruleset only exempts actors it explicitly names, and admin or
-            # owner status is not itself a bypass — so on a target whose
-            # `develop` ruleset lists no bypass actor, no token in the chain
-            # above can push here. This used to fail the step under `bash -e`
-            # and stop, leaving `develop` silently behind `main`: one target
-            # shipped v0.12.0 while `develop` stayed on 0.11.0, and the next
-            # release PR proposed v0.11.1 — a version BELOW the published one.
-            #
-            # The merge commit is already on local `develop`, so the fallback
-            # just carries it to a branch and opens a PR. No conflict markers:
-            # this one is ready to merge as-is.
-            if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
-              echo "Pushed the sync merge directly to develop."
-            else
-              echo "::notice::develop's ruleset refused the push, as it does for every bot (ops#3034): opening a PR instead."
-              git reset --hard HEAD
-              # A clean merge is not proof the files are main's: develop and
-              # main may have edited different hunks of one file, and the
-              # merged file is then neither side's. Those files are the ones
-              # the merge changed on develop that still differ from main.
-              MIXED=$(comm -12 \
-                <(git diff --name-only HEAD^1 HEAD | sort) \
-                <(git diff --name-only origin/main HEAD | sort))
-              if [ -z "$MIXED" ]; then
-                open_sync_pr "Automated sync of \`main\` → \`develop\`.
+          for ROUND in 1 2 3 4 5 6; do
+            if [ "$ROUND" != 1 ]; then sleep 5; fi
+            git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch origin
+            git reset --hard origin/develop
+            if git merge-base --is-ancestor origin/main HEAD; then
+              echo "develop already holds main."
+              exit 0
+            fi
 
-          The merge is **clean** and every file it changes is byte for byte \`main\`'s, which is already merged, so the PR loop's merge lane merges it once the Evaluator passes it (ops#3246). It is a PR because \`develop\`'s ruleset refuses a bot's push (ops#3034)."
-              else
-                # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-                LIST=$(printf '%s\n' "$MIXED" | sed 's/.*/- `&`/')
-                open_sync_pr "Automated sync of \`main\` → \`develop\`.
+            if ! git merge origin/main --no-edit -m "chore: sync main to develop [skip-release]"; then
+              git add -A
+              git commit --no-edit
+              open_sync_pr "Automated sync of \`main\` → \`develop\`. Conflicts were detected: this branch carries the merge commit **with conflict markers still in it** — resolve them here and merge." review
+              exit 0
+            fi
+
+            # The files the merge changed on develop that still differ from
+            # main: each combines both sides, so none is pushed unseen.
+            MIXED=$(comm -12 \
+              <(git diff --name-only origin/develop HEAD | sort) \
+              <(git diff --name-only origin/main HEAD | sort))
+            if [ -n "$MIXED" ]; then
+              # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+              LIST=$(printf '%s\n' "$MIXED" | sed 's/.*/- `&`/')
+              open_sync_pr "Automated sync of \`main\` → \`develop\`.
 
           The merge is **clean**, with no conflict markers, but these files combine \`develop\`'s and \`main\`'s changes, so they are neither side's version: review them before merging.
 
           $LIST" review
-              fi
+              exit 0
             fi
-          else
-            git merge --abort
-            if ! git merge origin/main --no-edit; then
-              git add -A
-              git commit --no-edit
+
+            if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
+              echo "Pushed main to develop."
+              exit 0
             fi
-            open_sync_pr "Automated sync of \`main\` → \`develop\`. Conflicts were detected: this branch carries the merge commit **with conflict markers still in it** — resolve them here and merge." review
-          fi
+          done
+
+          echo "::notice::develop refused every push of a clean merge: opening a PR instead."
+          open_sync_pr "Automated sync of \`main\` → \`develop\`.
+
+          The merge is **clean** and every file it changes is byte for byte \`main\`'s, which is already merged, so there is nothing in it to review. It is a PR because \`develop\`'s ruleset refused the push."
