@@ -103,22 +103,18 @@ jobs:
 
 Posts a ⏳ placeholder and dispatches the reply to the operator for a real
 `@claude` mention by the repo's owner, a member or a collaborator, and for any
-comment or review the owner writes. Any issue opened by the owner, a member or
-a collaborator (cgio-agent included) also dispatches `groom-on-open.yml` on
-the operator, with the same secret, unless by then it is closed or assigned
-to cgio-agent or the owner
-([#189](https://github.com/chrisgriffin/workflows/issues/189)); it posts no placeholder and gets no reply
-unless it mentions `@claude`. A comment or review cgio-agent writes is
+comment or review the owner writes. An issue gets a reply only when it mentions
+`@claude`; the operator's own webhook starts a new issue's groom
+([#202](https://github.com/chrisgriffin/workflows/issues/202)). A comment or review cgio-agent writes is
 answered only on a real `@claude` mention outside a blockquote, and never
 when it carries an HTML comment marker (`<!--`), which every comment the
-responder and the PR loop write does. Anyone else gets nothing. Both dispatches
-retry a GitHub server error (5xx) or a transport error with no HTTP status,
+responder and the PR loop write does. Anyone else gets nothing. The dispatch
+retries a GitHub server error (5xx) or a transport error with no HTTP status,
 up to three tries; any other failure, a 4xx included, fails the run and names
 the error.
 
 - Inputs: `target` (required: the repo's overlay name in the operator).
-- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` and `groom-on-open.yml` on
-  the operator; `TARGET_TOKEN` in the operator itself).
+- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` on the operator; `TARGET_TOKEN` in the operator itself).
 - The stub grants `issues: write` and `pull-requests: write`.
 
 ```yaml
