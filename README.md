@@ -104,8 +104,9 @@ jobs:
 Posts a ⏳ placeholder and dispatches the reply to the operator for a real
 `@claude` mention by the repo's owner, a member or a collaborator, and for any
 comment or review the owner writes. An issue gets a reply only when it mentions
-`@claude`; the operator's own webhook starts a new issue's groom
-([#202](https://github.com/chrisgriffin/workflows/issues/202)). A comment or review cgio-agent writes is
+`@claude`, and never on an event of cgio-agent's; the operator's own webhook
+starts a new issue's groom ([#202](https://github.com/chrisgriffin/workflows/issues/202)).
+A comment or review cgio-agent writes is
 answered only on a real `@claude` mention outside a blockquote, and never
 when it carries an HTML comment marker (`<!--`), which every comment the
 responder and the PR loop write does. Anyone else gets nothing. The dispatch
