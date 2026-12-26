@@ -397,7 +397,7 @@ jobs:
   # publish, and a re-run checks again. A registry this run skipped is not asked.
   # The timeout holds that bound for one extension identity (publisher/name/
   # version) with every try hanging to curl's --max-time, on top of the
-  # publishes and of a trusted attempt that hangs before its fallback: a job
+  # publishes and of a trusted attempt cut off at TRUSTED_LIMIT: a job
   # killed mid-poll would report neither word. Packages of one identity, such
   # as one extension's platform-specific .vsix files, are read once. Each
   # further identity a caller's glob matches adds 2 x 20 x 15s to the
@@ -480,16 +480,24 @@ jobs:
           }
           # $PACKAGES is deliberately unquoted below: a glob from the caller's input.
           VSCE=@vscode/vsce@4.1.1
+          TRUSTED_LIMIT=300
           marketplace() { # #195: trusted publishing, then the stored token (the job's comment above)
             if [ -n "$OIDC" ]; then
               SAID=$(mktemp)
               # vsce reports its error as an `::error::` command, which would
               # leave a red annotation on a run the stored token then saves.
+              # Its two sign-in fetches carry no timeout of their own, so a
+              # stalled endpoint is cut off here and the stored token goes.
               # shellcheck disable=SC2086
-              env -u VSCE_PAT -u OVSX_PAT npx --yes "$VSCE" publish --oidc --skip-duplicate --packagePath $PACKAGES 2>&1 |
+              timeout -k 10 "$TRUSTED_LIMIT" env -u VSCE_PAT -u OVSX_PAT npx --yes "$VSCE" publish --oidc --skip-duplicate --packagePath $PACKAGES 2>&1 |
                 sed 's/^::error::/vsce error: /' | tee "$SAID"
-              [ "${PIPESTATUS[0]}" -ne 0 ] || return 0
-              WHY=$(grep -m 1 -E '^((vsce|npm) error|[A-Za-z]*Error:)' "$SAID" || tail -n 1 "$SAID")
+              SAID_EXIT=${PIPESTATUS[0]}
+              [ "$SAID_EXIT" -ne 0 ] || return 0
+              if [ "$SAID_EXIT" -eq 124 ] || [ "$SAID_EXIT" -eq 137 ]; then
+                WHY="timed out after ${TRUSTED_LIMIT}s"
+              else
+                WHY=$(grep -m 1 -E '^((vsce|npm) error|[A-Za-z]*Error:)' "$SAID" || tail -n 1 "$SAID")
+              fi
               WHY="Trusted publishing to the VS Code Marketplace was refused or failed (${WHY:-no output})"
               if [ -z "$VSCE_PAT" ]; then
                 echo "::error::$WHY, and there is no VSCE_PAT secret on $REPO to fall back to. Check the publisher's Trusted Publishing policy."

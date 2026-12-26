@@ -351,6 +351,7 @@ describe("the marketplace job", () => {
     ovsxExit = 0,
     oidcExit = 0,
     oidcSays = oidcExit ? REFUSED : "",
+    oidcHangs = false,
     ovsxReads = [OVSX_FOUND],
     vsceReads = [VSCE_FOUND],
     unzipExit = 0,
@@ -369,7 +370,7 @@ describe("the marketplace job", () => {
     writeFileSync(
       join(bin, "npx"),
       `#!/bin/sh\necho "npx $* vsce_pat=$VSCE_PAT ovsx_pat=$OVSX_PAT" >> "${log}"\n` +
-        `case "$2 $4" in "@vscode/vsce@"*" --oidc") cat "${says}"; exit ${oidcExit};; "@vscode/vsce@"*) exit ${vsceExit};; ovsx@*) exit ${ovsxExit};; esac\n`,
+        `case "$2 $4" in "@vscode/vsce@"*" --oidc") cat "${says}"; ${oidcHangs ? "exec /bin/sleep 60;" : ""} exit ${oidcExit};; "@vscode/vsce@"*) exit ${vsceExit};; ovsx@*) exit ${ovsxExit};; esac\n`,
     )
     writeFileSync(
       join(bin, "unzip"),
@@ -405,9 +406,11 @@ process.stdout.write(String(read.code))
     )
     for (const tool of ["gh", "npx", "unzip", "sleep", "curl"])
       chmodSync(join(bin, tool), 0o755)
-    const script = tries
+    let script = tries
       ? publish.run.replace(/READ_BACK_TRIES=\d+/, `READ_BACK_TRIES=${tries}`)
       : publish.run
+    if (oidcHangs)
+      script = script.replace(/TRUSTED_LIMIT=\d+/, "TRUSTED_LIMIT=1")
     const res = spawnSync("bash", ["-e", "-c", script], {
       encoding: "utf8",
       env: {
@@ -672,6 +675,25 @@ process.stdout.write(String(read.code))
       const r = runStep({ vsce: "v-pat", oidc: true, oidcExit: 1, oidcSays })
       expect(r.status).toBe(0)
       expect(r.out.match(WARNING)[0]).toContain(why)
+    })
+
+    it("cuts off a trusted attempt that stalls and falls back to VSCE_PAT", () => {
+      const started = Date.now()
+      const r = runStep({ vsce: "v-pat", oidc: true, oidcHangs: true })
+      expect(Date.now() - started).toBeLessThan(30 * 1000)
+      expect(r.status).toBe(0)
+      expect(r.calls.search(VSCE)).toBeGreaterThan(r.calls.search(VSCE_TRUSTED))
+      const warnings = r.out.match(WARNING)
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain("(timed out after 1s)")
+      expect(r.out).toMatch(/^Verified: VS-Code-Marketplace pub\/ext 0\.1\.0$/m)
+    })
+
+    it("fails with the cut-off as the reason when a stalled attempt has no VSCE_PAT", () => {
+      const r = runStep({ oidc: true, oidcHangs: true })
+      expect(r.status).not.toBe(0)
+      expect(r.calls).not.toMatch(VSCE)
+      expect(r.out.match(ERROR)[0]).toMatch(/timed out after 1s.*no VSCE_PAT/)
     })
 
     it("never tries the ID token without the caller's grant", () => {
@@ -998,14 +1020,18 @@ process.stdout.write(String(read.code))
     })
 
     // A job the timeout kills mid-poll reports neither MISSING nor UNCHECKED.
-    // Ten minutes over: setup, the publishes, and a trusted attempt that hangs
-    // to Node's own five-minute limit before the stored token goes (#195).
+    // On top: the trusted attempt, cut off at TRUSTED_LIMIT plus its kill
+    // grace (#195), and five minutes for setup and the publishes.
     it("fits the whole bound inside the job's timeout, publishes included", () => {
       const tries = Number(publish.run.match(/READ_BACK_TRIES=(\d+)/)[1])
       const wait = Number(publish.run.match(/READ_BACK_WAIT=(\d+)/)[1])
       const maxTime = Number(publish.run.match(/--max-time (\d+)/)[1])
+      const limit = Number(publish.run.match(/TRUSTED_LIMIT=(\d+)/)[1])
+      const grace = Number(publish.run.match(/timeout -k (\d+) /)[1])
       const worst = (tries - 1) * wait + tries * 2 * maxTime
-      expect(job["timeout-minutes"] * 60).toBeGreaterThan(worst + 10 * 60)
+      expect(job["timeout-minutes"] * 60).toBeGreaterThan(
+        worst + limit + grace + 5 * 60,
+      )
     })
   })
 })
