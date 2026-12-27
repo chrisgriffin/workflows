@@ -6,8 +6,8 @@ description: >
   drops optional peer entries npm 10 requires); npm 11's `npm ci` takes
   either. The bundled npm installs it into its own prefix, never over itself:
   an npm that replaces its own tree mid-run can crash loading a module the
-  new tree dropped (workflows#157). This file is the one place the fleet's
-  npm version is written.
+  new tree dropped (workflows#157), so a second call in one job does nothing.
+  This file is the one place the fleet's npm version is written.
 
 runs:
   using: composite
@@ -18,6 +18,8 @@ runs:
         NPM_VERSION: "11"
       run: |
         prefix="$RUNNER_TEMP/fleet-npm"
+        [ ! -x "$prefix/bin/npm" ] || exit 0
         npm install --prefix "$prefix" --global "npm@$NPM_VERSION" --no-audit --no-fund
+        version=$("$prefix/bin/npm" --version)
         echo "$prefix/bin" >> "$GITHUB_PATH"
-        echo "npm $("$prefix/bin/npm" --version)"
+        echo "npm $version"
