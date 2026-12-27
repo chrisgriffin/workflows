@@ -159,6 +159,45 @@ jobs:
     expect(r.out).not.toContain("ci.yml:")
   })
 
+  // #205: the Marketplace accepts a publish only from a job of the caller's
+  // own file, so that job cannot be a call on a body.
+  describe("a job of this repo's actions", () => {
+    const PUBLISH = `${STUB}  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Publish
+        uses: chrisgriffin/workflows/.github/actions/vscode-publish@develop
+        with:
+          version: \${{ needs.build.outputs.version }}
+`
+    it("passes when every step is one, named or not", () => {
+      expect(run({ "release.yml": PUBLISH }).code).toBe(0)
+      const bare = PUBLISH.replace("- name: Publish\n        uses:", "- uses:")
+      expect(bare).not.toBe(PUBLISH)
+      expect(run({ "release.yml": bare }).code).toBe(0)
+    })
+
+    test.each([
+      ["a run step", "      - run: echo hi\n"],
+      ["a named run step", "      - name: Hi\n        run: echo hi\n"],
+      ["another repo's action", "      - uses: actions/checkout@v5\n"],
+      ["a local action", "      - uses: ./.github/actions/x\n"],
+    ])("fails with %s beside it", (_, step) => {
+      const r = run({ "release.yml": PUBLISH + step })
+      expect(r.code).toBe(1)
+      expect(r.out).toContain("job `publish` runs its own steps")
+    })
+
+    it("fails a steps list it cannot count", () => {
+      const r = run({
+        "release.yml": PUBLISH.replace(/steps:\n[^]*/, "steps: []\n"),
+      })
+      expect(r.code).toBe(1)
+    })
+  })
+
   it("fails a job calling anything but a chrisgriffin/workflows body", () => {
     const other = STUB.replace(
       "chrisgriffin/workflows/.github/workflows/_reusable-node-ci.yml@develop",

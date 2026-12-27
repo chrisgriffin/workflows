@@ -8,8 +8,10 @@
  * Everything the fleet does (CI, releases, publishing, deploy previews, Pages,
  * snapshots) is a body in this repo that a repo switches on with a stub and
  * configures with inputs. So every job in every workflow file here must be a
- * `uses:` call on one of this repo's `_reusable-*.yml` bodies, and a job that
- * carries its own `steps:`, or calls anything else, fails. A file whose work
+ * `uses:` call on one of this repo's `_reusable-*.yml` bodies, or run nothing
+ * but this repo's actions, for work whose sign-in must name the caller's own
+ * file (`vscode-publish`, #205). A job with any other step, or calling
+ * anything else, fails. A file whose work
  * is unique to the repo is listed in BESPOKE (the stub's `bespoke_workflows`
  * input, which ops's fleet registry holds with the reason), and is skipped;
  * `*` skips every file, for the operator itself. A listed file that does not
@@ -32,6 +34,7 @@ import { join } from "node:path"
 const DIR = ".github/workflows"
 const BODY =
   /^chrisgriffin\/workflows\/\.github\/workflows\/_reusable-[\w-]+\.ya?ml@/
+const ACTION = /^chrisgriffin\/workflows\/\.github\/actions\/[\w-]+@/
 const bespoke = (process.env.BESPOKE || "").split(/\s+/).filter(Boolean)
 const enforce = process.env.ENFORCE === "true"
 const level = enforce ? "error" : "warning"
@@ -51,7 +54,10 @@ for (const name of bespoke)
   if (!files.includes(name))
     fail(name, "is listed in bespoke_workflows but is not in the repo.")
 
-/** Each job's own keys (four spaces in), by job id, or null if unreadable. */
+/**
+ * Each job's own keys (four spaces in), by job id, or null if unreadable.
+ * `foreign` counts the steps that are not a `uses:` on one of our actions.
+ */
 function jobs(text) {
   const lines = text.split("\n")
   const start = lines.findIndex(l => /^jobs:\s*(#.*)?$/.test(l))
@@ -63,12 +69,19 @@ function jobs(text) {
     if (/^\S/.test(line)) break
     const id = line.match(/^ {2}([\w-]+):\s*(#.*)?$/)
     if (id) {
-      job = out[id[1]] = {}
+      job = out[id[1]] = { foreign: 0 }
       continue
     }
     if (!job) return null
     const key = line.match(/^ {4}([\w-]+):\s*(.*)$/)
     if (key) job[key[1]] = key[2].replace(/\s+#.*$/, "").trim()
+    // A step opens with a dash six spaces in; its other keys are eight in.
+    if (/^ {6}- /.test(line)) job.foreign++
+    const uses = line.match(/^ {6}(?:- | {2})uses:\s*(\S+)/)
+    if (uses && ACTION.test(uses[1])) {
+      job.foreign--
+      job.ours = true
+    }
   }
   return Object.keys(out).length ? out : null
 }
@@ -86,8 +99,10 @@ for (const file of files) {
     continue
   }
   for (const [id, keys] of Object.entries(found)) {
-    if ("steps" in keys) fail(file, `job \`${id}\` runs its own steps. ${HOW}`)
-    else if (!BODY.test(keys.uses || ""))
+    if ("steps" in keys) {
+      if (!keys.ours || keys.foreign)
+        fail(file, `job \`${id}\` runs its own steps. ${HOW}`)
+    } else if (!BODY.test(keys.uses || ""))
       fail(
         file,
         `job \`${id}\` calls \`${keys.uses || "nothing"}\`, not a chrisgriffin/workflows body. ${HOW}`,

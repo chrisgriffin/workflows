@@ -89,11 +89,12 @@ describe("no sweep dispatch", () => {
     "README.md",
   ].sort()
 
-  it("the actions directory holds npm-publish, repo-standard and setup-npm only", () => {
+  it("the actions directory holds npm-publish, repo-standard, setup-npm and vscode-publish only", () => {
     expect(readdirSync(ACTIONS).sort()).toEqual([
       "npm-publish",
       "repo-standard",
       "setup-npm",
+      "vscode-publish",
     ])
   })
 

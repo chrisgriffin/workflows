@@ -76,8 +76,10 @@ holds `docs/` to the fleet standard, and runs only Prettier on a docs-only PR.
 - **Every workflow file is a stub.** The fleet's features (CI, releases,
   publishing, deploy previews, Pages, snapshots) are bodies here, switched on
   by a stub and configured by inputs, so every job in the caller's
-  `.github/workflows/` must be a `uses:` call on a `_reusable-*.yml` here. A
-  feature a body lacks becomes an input on it, never a repo's own steps. A
+  `.github/workflows/` must be a `uses:` call on a `_reusable-*.yml` here, or
+  run nothing but this repo's actions (`vscode-publish`, whose sign-in has to
+  name the caller's own file). A feature a body lacks becomes an input on it,
+  never a repo's own steps. A
   file whose work is unique to the repo goes in `bespoke_workflows`, and
   the operator's `fleet/registry.json` holds it with its reason. The check
   warns until the caller sets `enforce_stubs: true`, in the PR that clears
@@ -168,8 +170,9 @@ jobs:
 
 When a `release/*` or `hotfix/*` PR merges into `main`: reads the version from
 `package.json`, cuts that version's changelog section, creates the Release and
-tag, and optionally attaches assets, publishes an npm package, or publishes a
-VS Code extension to the Marketplace and Open VSX.
+tag, and optionally attaches assets or publishes an npm package. A VS Code
+extension is published by the caller's next job (§ `vscode-publish`), which
+reads this one's `version` output.
 
 - Inputs: `node_version` (`22`), `build_command`, `release_assets`,
   `npm_registry_url`, `npm_scope` (`@chrisgriffin`), `npm_provenance`
@@ -181,9 +184,12 @@ VS Code extension to the Marketplace and Open VSX.
 - Secrets: `NPM_TOKEN` (only with `npm_registry_url`: on the public npm
   registry it is the fallback for trusted publishing, below; GitHub Packages
   does not need it), `VSCE_PAT` and `OVSX_PAT`
-  (only with `marketplace_packages`; with trusted publishing, below,
-  `VSCE_PAT` is a fallback and `OVSX_PAT` is not passed). All optional,
+  (only with `marketplace_packages`). All optional,
   passed by name.
+- Output: `version`, the version released.
+- `marketplace_packages` publishes an extension from a job of this body's own.
+  It is for a caller not yet moved to § `vscode-publish`: Marketplace trusted
+  publishing never works here, so only `VSCE_PAT` can publish.
 - The stub grants `contents: write` (`packages: write` to publish to GitHub
   Packages, `id-token: write` for trusted publishing).
 - The npm publish runs in the release job, right after the Release is
@@ -236,10 +242,83 @@ VS Code extension to the Marketplace and Open VSX.
   second release.
 - npm signs a trusted publish from a public repository with provenance by
   itself. `npm_provenance` asks for it on the fallback too.
-- Publishing is its own job, after the release: it downloads the Release's
-  assets matching `marketplace_packages` and publishes them to each registry
-  it can publish to: the Marketplace with trusted publishing or `VSCE_PAT`,
-  Open VSX with `OVSX_PAT` or trusted publishing, with
+- The `id-token: write` grant reaches every step of the release run, the
+  caller's `build_command` and whatever it installs included, not only the
+  publish step, so any of them can request the ID token npm accepts, and Open
+  VSX's when the stub is registered there. A stub that publishes only an
+  extension grants it to its publish job alone (§ `vscode-publish`).
+- A version the registry already has is skipped, green. The retry, for a
+  publish that failed after its Release was cut: run from `main`, the
+  `republish` job publishes `main`'s version again, without cutting a
+  Release. It needs two changes to the stub: `workflow_dispatch` in its
+  `on:`, and the job's guard widened to let a dispatch through, or the call
+  is skipped and the run is green with nothing published. The release job
+  inside the body still runs only for a merged `release/` or `hotfix/` PR.
+
+```yaml
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.merged == true
+```
+
+## `vscode-publish` — a VS Code extension to the Marketplace and Open VSX
+
+A composite action, `.github/actions/vscode-publish`: downloads a Release's
+`.vsix` files and publishes them to each registry it can publish to. It runs
+in a job of the caller's own release stub, after the release:
+
+```yaml
+jobs:
+  release:
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+    uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop
+    with:
+      build_command: npm ci && npm run package
+      release_assets: ./*.vsix
+  publish:
+    needs: release
+    if: needs.release.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Publish to the VS Code Marketplace and Open VSX
+        uses: chrisgriffin/workflows/.github/actions/vscode-publish@develop
+        with:
+          version: ${{ needs.release.outputs.version }}
+          packages: ./*.vsix
+          vsce-pat: ${{ secrets.VSCE_PAT }}
+```
+
+- **It is an action because the Marketplace matches its policy against the
+  file the publishing job belongs to.** A job inside a reusable workflow
+  belongs to that workflow, so a policy naming the caller's stub is refused:
+  `401 The token could not be exchanged for the specified publisher`.
+  Microsoft's
+  [guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
+  does not say so. It was measured in
+  [one run against one policy](https://github.com/chrisgriffin/token-atlas/actions/runs/52075496948):
+  200 from a job in the stub, 401 from a reusable workflow. Open VSX matches
+  the file that started the run, so it accepts either.
+- Inputs: `version` and `packages` (a glob matched against the Release's
+  assets), both required; `vsce-pat` and `ovsx-pat`, both optional, passed
+  from the caller's secrets by name.
+- The job's `timeout-minutes` must be 30, which an action cannot set itself.
+- The release job above grants no `id-token: write`, so the build and what it
+  installs cannot request the sign-in; only the publish job can.
+- The Marketplace is published to with trusted publishing or `VSCE_PAT`, and
+  Open VSX with `OVSX_PAT` or trusted publishing, by
   `vsce publish --skip-duplicate` and `ovsx publish --skip-duplicate`. A
   registry with no way to publish is skipped with a notice; the two are
   independent, and the job fails if either publish failed. A failed publish is retried by re-running the run; the job reads
@@ -262,17 +341,14 @@ VS Code extension to the Marketplace and Open VSX.
   and under Trusted Publishing create a policy with the caller's repository
   owner, repository and stub filename (for example
   `create-github-release.yml`), and no environment. Then grant
-  `id-token: write` beside `contents: write` in the stub. For a
-  private repository, Microsoft says to run the stub within 48 hours of
-  creating the policy, so create it just before a release. Microsoft's
-  [guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
-  does not say whether a policy matches when the stub calls a reusable
-  workflow, as every stub here does, so keep `VSCE_PAT` until a release has
-  published without the warning below.
+  `id-token: write` in the publish job. For a private repository, Microsoft
+  says to run the stub within 48 hours of creating the policy, so create it
+  just before a release. The policy names no branch, so a run of that file on
+  any branch of the repository can sign in.
 - With that grant, trusted publishing goes first and `VSCE_PAT` is the
   fallback. When trusted publishing fails and the stub passes `VSCE_PAT`, the
   job publishes with it, stays green, and leaves a warning on the run with the
-  reason. With no `VSCE_PAT`, the job fails with that reason, so a stub that
+  reason. With no `VSCE_PAT`, the job fails with that reason, so a job that
   grants it for Open VSX needs a Marketplace policy too. Without the grant,
   `VSCE_PAT` is the only way to publish.
 - `VSCE_PAT` is a global Azure DevOps PAT (organization "All accessible
@@ -291,54 +367,10 @@ VS Code extension to the Marketplace and Open VSX.
   to be published with a token. After that, register the caller's stub
   under Settings > Trusted Publishers on open-vsx.org, using the stub's
   owner, repository and filename (for example
-  `create-github-release.yml`). Then grant `id-token: write` beside
-  `contents: write` in the stub and stop passing `OVSX_PAT`. A token, when
+  `create-github-release.yml`). Then grant `id-token: write` in the publish
+  job and stop passing `OVSX_PAT`. A token, when
   passed, still wins on Open VSX, the reverse of the Marketplace. Open VSX
   trusts any ref that runs the registered stub.
-- The `id-token: write` grant reaches every step of the release run, the
-  caller's `build_command` and whatever it installs included, not only the
-  publish step, so any of them can request the ID token npm, the Marketplace
-  and Open VSX accept.
-
-An extension already on Open VSX, with both trusted publishing setups above
-done (a first release to Open VSX passes `OVSX_PAT` too):
-
-```yaml
-jobs:
-  release:
-    if: github.event.pull_request.merged == true
-    permissions:
-      contents: write
-      id-token: write
-    uses: chrisgriffin/workflows/.github/workflows/_reusable-create-github-release.yml@develop
-    with:
-      build_command: npm ci && npm run package
-      release_assets: ./*.vsix
-      marketplace_packages: ./*.vsix
-    secrets:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
-```
-
-- A version the registry already has is skipped, green. The retry, for a
-  publish that failed after its Release was cut: run from `main`, the
-  `republish` job publishes `main`'s version again, without cutting a
-  Release. It needs two changes to the stub above: `workflow_dispatch` in its
-  `on:`, and the job's guard widened to let a dispatch through, or the call
-  is skipped and the run is green with nothing published. The release job
-  inside the body still runs only for a merged `release/` or `hotfix/` PR.
-
-```yaml
-on:
-  pull_request:
-    types: [closed]
-    branches: [main]
-  workflow_dispatch:
-jobs:
-  release:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.merged == true
-```
 
 ## `_reusable-deploy-pages.yml` — GitHub Pages
 
@@ -453,7 +485,8 @@ jobs:
   templates under `templates/` (`docs-owed`), and on a pull request fails one
   that adds or removes a directory without touching `docs/architecture.md`
   when the repo owes it; `check-workflows.mjs` fails a workflow file with a
-  job that is not a `uses:` call on a body here, unless the caller lists it in
+  job that is neither a `uses:` call on a body here nor made only of this
+  repo's actions, unless the caller lists it in
   `bespoke-workflows`. Those files are the one home of the rules, the
   templates and both checks: the runner downloads the action, so nothing is
   pasted into a body. `node .github/actions/repo-standard/sync-docs.mjs
@@ -463,6 +496,8 @@ jobs:
   version the registry already has, by trusted publishing first on the public
   npm registry; the release body's publish and its `republish` retry both call
   it.
+- `.github/actions/vscode-publish` — publishes a Release's `.vsix` to the VS
+  Code Marketplace and Open VSX (§ `vscode-publish`).
 - `.github/actions/setup-npm` — installs the fleet's npm into its own prefix
   under `$RUNNER_TEMP` and puts it first on `PATH`, ahead of the one
   setup-node brings, which it never installs over (workflows#157), and does
@@ -471,7 +506,7 @@ jobs:
   Node 22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote;
   every workflow job here that installs the caller's dependencies runs it
   after setup-node and before that install, under the install's own `if:`, and
-  `marketplace` runs it before its `npx` (workflows#151). `npm-publish` runs
+  `vscode-publish` runs it before its `npx` (workflows#151). `npm-publish` runs
   it for trusted publishing, which npm 10 does not have. A job step that needs
   neither (`release-pr`'s tool install and `npm version`, a publish with a
   stored token alone) uses the npm setup-node brought.

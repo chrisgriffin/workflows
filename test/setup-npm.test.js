@@ -137,7 +137,6 @@ describe("every workflow job that sets up Node (workflows#151)", () => {
         "_reusable-node-ci.yml:ci",
         "_reusable-release-pr.yml:release-pr",
         "_reusable-create-github-release.yml:release",
-        "_reusable-create-github-release.yml:marketplace",
         "build-check.yml:ci",
       ]),
     )
