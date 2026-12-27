@@ -68,6 +68,20 @@ runs:
           echo "::notice::$NAME@$VERSION is already on the registry. Skipping."
           exit 0
         fi
+        # A version on the registry counts as published on every route, even
+        # when npm failed after the upload. The registry can serve a cached
+        # list without it for a while, so it is asked again with a backoff.
+        LANDED_WAITS=(5 10 20)
+        landed_anyway() {
+          local wait
+          for wait in 0 "${LANDED_WAITS[@]}"; do
+            sleep "$wait"
+            if on_registry; then
+              echo "::warning::$NAME@$VERSION is on the registry, but npm publish failed after its upload ($1)."
+              exit 0
+            fi
+          done
+        }
         args=()
         [ "$PROVENANCE" = true ] && args+=(--provenance --access public)
         if [ "$TRUSTED" != true ]; then
@@ -75,8 +89,9 @@ runs:
             echo "::error::Nothing to publish $NAME with: the calling job grants no id-token: write for trusted publishing and passed no NPM_TOKEN."
             exit 1
           fi
-          npm publish "${args[@]}"
-          exit 0
+          npm publish "${args[@]}" && exit 0
+          landed_anyway "npm publish with the stored token failed"
+          exit 1
         fi
 
         # An empty stored token, so a publish that works proves the trusted
@@ -103,10 +118,7 @@ runs:
           WHY=${WHY#npm verbose oidc }
           WHY=${WHY#npm error }
         fi
-        if on_registry; then
-          echo "::warning::$NAME@$VERSION is on the registry, but npm publish failed after its upload ($WHY)."
-          exit 0
-        fi
+        landed_anyway "$WHY"
         WHY="Trusted publishing of $NAME to npm was refused or failed ($WHY)"
         if [ -z "$NODE_AUTH_TOKEN" ]; then
           echo "::error::$WHY, and the caller passed no NPM_TOKEN to fall back to. Check the trusted publisher in the package's settings on npmjs.com."
@@ -116,4 +128,6 @@ runs:
         # npm reads NPM_ID_TOKEN ahead of the run's own ID token, and a value
         # it refuses leaves the stored token in place. Dropping the runner's
         # ID-token variables instead would break `--provenance`.
-        NPM_ID_TOKEN=unused npm publish "${args[@]}"
+        NPM_ID_TOKEN=unused npm publish "${args[@]}" && exit 0
+        landed_anyway "the trusted attempt, then the stored-token fallback, failed"
+        exit 1

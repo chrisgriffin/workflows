@@ -101,15 +101,23 @@ else process.exit(does.exit || 0)
   const first = bash(decide.run, { cwd: dir, env })
   expect(first).toEqual({ status: 0, out: "" })
   const outputs = readFileSync(at("output"), "utf8")
-  const script = trusted.hangs
-    ? publish.run.replace(/TRUSTED_LIMIT=\d+/, "TRUSTED_LIMIT=1")
-    : publish.run
+  // The backoff's waits, kept and zeroed, so a test checks each ask fast.
+  let script = publish.run.replace(
+    /LANDED_WAITS=\([\d ]+\)/,
+    "LANDED_WAITS=(0 0 0)",
+  )
+  if (trusted.hangs)
+    script = script.replace(/TRUSTED_LIMIT=\d+/, "TRUSTED_LIMIT=1")
   const res = bash(script, {
     cwd: dir,
     env: { ...env, TRUSTED: /^trusted=(.*)$/m.exec(outputs)?.[1] ?? "" },
   })
   const calls = readFileSync(at("calls.log"), "utf8").trim().split("\n")
-  return { ...res, publishes: calls.filter(c => c.startsWith("npm publish")) }
+  return {
+    ...res,
+    publishes: calls.filter(c => c.startsWith("npm publish")),
+    views: calls.filter(c => c.startsWith("npm view")).length,
+  }
 }
 
 describe("trusted publishing on the public npm registry (#200)", () => {
@@ -193,6 +201,48 @@ describe("trusted publishing on the public npm registry (#200)", () => {
     )
   })
 
+  // The registry can serve a cached list without the version for a while
+  // after its upload, so one ask right after a failure is not enough.
+  it("asks again with a backoff, and counts a version that shows up late as published", () => {
+    const says = "npm error code 1\nnpm error command sh -c ./postpublish\n"
+    const r = run({
+      served: [false, false, false, true],
+      trusted: { exit: 1, says },
+    })
+    expect(r.status).toBe(0)
+    expect(r.publishes).toHaveLength(1)
+    expect(r.out.match(WARNING)).toHaveLength(1)
+    expect(r.out.match(WARNING)[0]).toMatch(/pkg@1\.2\.3 is on the registry/)
+  })
+
+  it("counts a fallback refused over a version that landed as published", () => {
+    const r = run({
+      // Missing at the start and on every ask after the trusted attempt.
+      served: [false, false, false, false, false, true],
+      trusted: { exit: 1, says: "npm error code 1\n" },
+      stored: {
+        exit: 1,
+        says: "npm error 403 You cannot publish over the previously published versions: 1.2.3.\n",
+      },
+    })
+    expect(r.status).toBe(0)
+    expect(r.publishes).toHaveLength(2)
+    expect(r.out).not.toMatch(ERROR)
+    expect(r.out.match(WARNING).at(-1)).toMatch(
+      /pkg@1\.2\.3 is on the registry.*stored-token fallback/,
+    )
+  })
+
+  it("asks the registry a bounded number of times before it reds", () => {
+    const r = run({
+      trusted: { exit: 1, says: NOT_SIGNED_IN },
+      stored: { exit: 1 },
+    })
+    expect(r.status).not.toBe(0)
+    // One ask up front, then four after each failed publish.
+    expect(r.views).toBe(9)
+  })
+
   it("asks for provenance on both routes when the caller does", () => {
     const r = run({
       provenance: "true",
@@ -225,6 +275,17 @@ describe("every other publish, unchanged (#200)", () => {
   it("reds when that publish fails", () => {
     const r = run({ grant: false, stored: { exit: 1 } })
     expect(r.status).not.toBe(0)
+  })
+
+  it("counts a failed publish whose version landed as published", () => {
+    const r = run({
+      grant: false,
+      served: [false, false, true],
+      stored: { exit: 1 },
+    })
+    expect(r.status).toBe(0)
+    expect(r.publishes).toHaveLength(1)
+    expect(r.out.match(WARNING)[0]).toMatch(/pkg@1\.2\.3 is on the registry/)
   })
 
   it.each([
