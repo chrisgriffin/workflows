@@ -362,6 +362,7 @@ describe("the marketplace job", () => {
     vsceReads = [VSCE_FOUND],
     unzipExit = 0,
     vsixes = ["ext-0.1.0.vsix"],
+    version = "0.1.0",
     tries,
   }) {
     const bin = mkdtempSync(join(os.tmpdir(), "marketplace-bin-"))
@@ -422,7 +423,7 @@ process.stdout.write(String(read.code))
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         REPO: "o/r",
-        VERSION: "0.1.0",
+        VERSION: version,
         PACKAGES: "./*.vsix",
         VSCE_PAT: vsce,
         OVSX_PAT: ovsx,
@@ -520,6 +521,13 @@ process.stdout.write(String(read.code))
       expect(String(s.if ?? "")).not.toMatch(/secrets\./)
       expect(String(s.if ?? "")).not.toMatch(/_PAT|-pat/)
     }
+  })
+
+  it("#205 fails on an empty version, so a release cannot go green unpublished", () => {
+    const r = runStep({ vsce: "v-pat", oidc: true, version: "" })
+    expect(r.status).toBe(1)
+    expect(r.out).toMatch(/^::error::No version to publish/m)
+    expect(r.calls).toBe("")
   })
 
   it("skips green with a notice when there is no token, without reaching gh or npx", () => {

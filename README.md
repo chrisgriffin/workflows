@@ -287,7 +287,6 @@ jobs:
       release_assets: ./*.vsix
   publish:
     needs: release
-    if: needs.release.outputs.version != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -317,6 +316,9 @@ jobs:
   from the caller's secrets by name. A first release to Open VSX adds
   `ovsx-pat: ${{ secrets.OVSX_PAT }}`, or the job fails there: Open VSX takes
   no trusted publish for an extension it does not have.
+- `needs: release` is the whole guard: a merge that is not a release skips the
+  body's job, and the publish job with it. An empty `version` fails the job, so
+  a release never goes green unpublished.
 - The job's `timeout-minutes` must be 30, which an action cannot set itself;
   the stub check fails a job without one.
 - The release job above grants no `id-token: write`, so the build and what it

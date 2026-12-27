@@ -119,6 +119,10 @@ runs:
         VSCE_PAT: ${{ inputs.vsce-pat }}
         OVSX_PAT: ${{ inputs.ovsx-pat }}
       run: |
+        if [ -z "$VERSION" ]; then
+          echo "::error::No version to publish: the calling job passed an empty \`version\`."
+          exit 1
+        fi
         # Set by the runner only when the caller grants `id-token: write`.
         OIDC="${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
         if [ -z "$VSCE_PAT" ] && [ -z "$OVSX_PAT" ] && [ -z "$OIDC" ]; then

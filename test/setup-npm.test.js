@@ -22,7 +22,8 @@ const yaml = require("js-yaml")
 
 const ROOT = join(__dirname, "..")
 const WORKFLOWS = join(ROOT, ".github", "workflows")
-const ACTION = join(ROOT, ".github", "actions", "setup-npm", "action.yml")
+const ACTIONS = join(ROOT, ".github", "actions")
+const ACTION = join(ACTIONS, "setup-npm", "action.yml")
 
 /** A step that installs the repo's own dependencies. */
 const INSTALLS = [
@@ -36,13 +37,23 @@ const setsUpNode = step => /^actions\/setup-node@/.test(step.uses ?? "")
 const setsUpNpm = step =>
   /(^|\/)\.github\/actions\/setup-npm(@develop)?$/.test(step.uses ?? "")
 
-const jobs = readdirSync(WORKFLOWS)
-  .filter(f => /\.ya?ml$/.test(f))
-  .flatMap(file =>
-    Object.entries(
-      yaml.load(readFileSync(join(WORKFLOWS, file), "utf8")).jobs ?? {},
-    ).map(([name, job]) => ({ file, name, steps: job.steps ?? [] })),
-  )
+const jobs = [
+  ...readdirSync(WORKFLOWS)
+    .filter(f => /\.ya?ml$/.test(f))
+    .flatMap(file =>
+      Object.entries(
+        yaml.load(readFileSync(join(WORKFLOWS, file), "utf8")).jobs ?? {},
+      ).map(([name, job]) => ({ file, name, steps: job.steps ?? [] })),
+    ),
+  // An action's steps run in its caller's job, so one that sets up Node for
+  // itself owes the same (#205).
+  ...readdirSync(ACTIONS).map(name => ({
+    file: "actions",
+    name,
+    steps: yaml.load(readFileSync(join(ACTIONS, name, "action.yml"), "utf8"))
+      .runs.steps,
+  })),
+]
 const installing = jobs.filter(j => j.steps.some(installs))
 
 describe("the setup-npm action", () => {
@@ -138,6 +149,7 @@ describe("every workflow job that sets up Node (workflows#151)", () => {
         "_reusable-release-pr.yml:release-pr",
         "_reusable-create-github-release.yml:release",
         "build-check.yml:ci",
+        "actions:vscode-publish",
       ]),
     )
     expect(installing.every(j => nodeJobs.includes(j))).toBe(true)
