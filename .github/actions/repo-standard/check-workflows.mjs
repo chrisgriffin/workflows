@@ -63,32 +63,60 @@ function jobs(text) {
   const start = lines.findIndex(l => /^jobs:\s*(#.*)?$/.test(l))
   if (start < 0) return null
   const out = {}
+  const stepsOf = new Map()
   let job = null
   let under = ""
+  let step = null
   for (const line of lines.slice(start + 1)) {
     if (!line.trim() || /^\s*#/.test(line)) continue
     if (/^\S/.test(line)) break
     const id = line.match(/^ {2}([\w-]+):\s*(#.*)?$/)
     if (id) {
-      job = out[id[1]] = { foreign: 0 }
+      job = out[id[1]] = {}
+      stepsOf.set(job, [])
+      step = null
       continue
     }
     if (!job) return null
     const key = line.match(/^ {4}([\w-]+):\s*(.*)$/)
     if (key) {
       under = key[1]
+      step = null
       job[under] = key[2].replace(/\s+#.*$/, "").trim()
     }
     if (under !== "steps") continue
-    // A step opens with a dash six spaces in; its other keys are eight in.
-    if (/^ {6}- /.test(line)) job.foreign++
-    const uses = line.match(/^ {6}(?:- | {2})uses:\s*(\S+)/)
-    if (uses && ACTION.test(uses[1])) {
-      job.foreign--
-      job.ours = true
-    }
+    step = readStep(stepsOf.get(job), step, line)
+  }
+  for (const j of Object.values(out)) {
+    const steps = stepsOf.get(j)
+    j.foreign = steps.filter(s => !s.ours || s.run).length
+    j.ours = steps.some(s => s.ours && !s.run)
   }
   return Object.keys(out).length ? out : null
+}
+
+/**
+ * One line of a job's `steps:`. A step opens with a dash six spaces in, bare
+ * or not; it is ours only if every `uses:` at its own key indent names one of
+ * our actions and it has no `run:`. Each step is counted once, when it opens.
+ */
+function readStep(steps, step, line) {
+  const dash = line.match(/^ {6}-(\s+|$)(.*)$/)
+  if (dash) {
+    steps.push((step = { indent: null, ours: null }))
+    if (!dash[2]) return step
+    step.indent = 7 + dash[1].length
+    line = " ".repeat(step.indent) + dash[2]
+  }
+  if (!step) return step
+  const indent = line.match(/^ */)[0].length
+  if (step.indent === null) step.indent = indent
+  if (indent !== step.indent) return step
+  const key = line.slice(indent).match(/^([\w-]+):\s*(\S*)/)
+  if (key?.[1] === "run") step.run = true
+  if (key?.[1] === "uses")
+    step.ours = step.ours !== false && ACTION.test(key[2])
+  return step
 }
 
 const HOW =
