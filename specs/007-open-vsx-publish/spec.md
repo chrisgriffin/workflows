@@ -23,7 +23,7 @@ A released VS Code extension reaches only the Microsoft Marketplace. Open VSX (o
 - [ ] The Marketplace and Open VSX publishes are independent: one failing never skips the other, and the run fails if either failed.
 - [ ] A re-run retries the Open VSX publish like the Marketplace one, and a version already on Open VSX counts as published.
 - [ ] The README documents `OVSX_PAT` (an Open VSX access token whose namespace must already exist and match the extension's publisher) and that Open VSX needs no card or paid account.
-- [ ] **Runnable:** `npx jest test/create-github-release.test.js -t 'marketplace job'` passes on the PR head; on `develop` it fails.
+- [ ] **Runnable:** `npx jest test/create-github-release.test.js -t 'vscode-publish action'` passes on the PR head; on `develop` it fails.
 
 ## Needs from Chris
 

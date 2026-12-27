@@ -451,6 +451,8 @@ process.stdout.write(String(read.code))
 
   it("#206 is the only way to publish an extension: the release body has none", () => {
     expect(Object.keys(doc.jobs)).toEqual(["release", "republish"])
+    for (const { steps } of Object.values(doc.jobs))
+      expect(JSON.stringify(steps)).not.toMatch(/vscode-publish|vsce|ovsx/)
     expect(doc.on.workflow_call.inputs.marketplace_packages).toBeUndefined()
     expect(Object.keys(doc.on.workflow_call.secrets)).toEqual(["NPM_TOKEN"])
     expect(doc.on.workflow_call.secrets.NPM_TOKEN.required).toBe(false)
