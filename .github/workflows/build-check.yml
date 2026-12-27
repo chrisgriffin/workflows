@@ -65,6 +65,29 @@ jobs:
 
       - run: npm ci
 
+      # actionlint reads workflows only, so an action's scripts get their
+      # shellcheck here (#205): each `run:` block under the options the runner
+      # gives it, its expressions blanked.
+      - name: Shellcheck every action
+        run: |
+          # shellcheck disable=SC2016
+          node -e '
+            const { readFileSync } = require("fs")
+            const { spawnSync } = require("child_process")
+            const { load } = require("js-yaml")
+            let failed = false
+            for (const file of process.argv.slice(1))
+              for (const { name, run } of load(readFileSync(file, "utf8")).runs.steps) {
+                if (!run) continue
+                const input = `set -eo pipefail\n${run.replace(/\$\{\{.*?\}\}/g, "expr")}`
+                const { status, stdout, stderr } = spawnSync("shellcheck", ["-s", "bash", "-"], { input, encoding: "utf8" })
+                if (status === 0) continue
+                failed = true
+                console.log(`::error file=${file}::shellcheck failed on "${name}"\n${stdout ?? ""}${stderr ?? ""}`)
+              }
+            process.exit(failed ? 1 : 0)
+          ' .github/actions/*/action.yml
+
       - name: Every file formatted with the fleet's Prettier config
         run: npm run format:check
 

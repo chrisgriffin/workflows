@@ -5,7 +5,7 @@
  * `hotfix/*` PR lands on main: reads the version, cuts that section out of
  * CHANGELOG.md, creates the Release and tag, then the optional publishes.
  * The shell that decides something (the awk that cuts the notes, the
- * Marketplace job's no-token skips, publishes, token fallback and read-back)
+ * vscode-publish action's no-token skips, publishes, fallback and read-back)
  * runs here.
  */
 const { readFileSync, mkdtempSync, writeFileSync, chmodSync } = require("fs")
@@ -300,22 +300,22 @@ ${h2}
 })
 
 // ---------------------------------------------------------------------------
-// The `marketplace` job (ops#1358, #16): publishes to the VS Code Marketplace
-// (trusted publishing, else `VSCE_PAT`: #195) and Open VSX (`OVSX_PAT`, else
-// trusted publishing: #22). Which caller publishes is its
-// `marketplace_packages` input, and the job must tell apart "publishes
-// nothing" (the job never starts) and "no way to yet" (a notice per
-// registry), or the day a token lands nobody can tell whether publishing
-// started. It is its own job, reading the .vsix off the Release by version,
-// so re-running a failed publish retries it even though the Release exists.
-// #33: what it published it then reads back from the registry.
+// The `vscode-publish` action (ops#1358, #16): publishes to the VS Code
+// Marketplace (trusted publishing, else `VSCE_PAT`: #195) and Open VSX
+// (`OVSX_PAT`, else trusted publishing: #22). It is an action so that it runs
+// in a job of the caller's own file, the only job the Marketplace's policy
+// matches (#205); the `marketplace` job here is for a caller that has not
+// moved yet. "No way to publish yet" is a notice per registry, or the day a
+// token lands nobody can tell whether publishing started. It reads the .vsix
+// off the Release by version, so re-running a failed publish retries it even
+// though the Release exists. #33: what it published it then reads back.
 // ---------------------------------------------------------------------------
 describe("the marketplace job", () => {
   // `|| { steps: [] }` so each test, not the whole file, fails without it.
   const job = doc.jobs.marketplace || { steps: [] }
-  const publish = job.steps.find(
-    s => s.name === "Publish to the VS Code Marketplace and Open VSX",
-  )
+  const [call] = job.steps
+  const vscode = action("vscode-publish")
+  const publish = vscode.runs.steps.at(-1)
 
   // What each registry's read API answers: the registry's own shape for a
   // version it serves and for one it does not, read off both live.
@@ -339,7 +339,8 @@ describe("the marketplace job", () => {
   const DOWN = { down: true }
   const BUSY = { code: 503, body: "<html>Service Unavailable</html>" }
 
-  // The step's script run the way the runner would (`bash -e`, its env),
+  // The step's script run the way the runner would (an action's `shell: bash`
+  // is `bash -eo pipefail`, its env),
   // with `gh`, `npx`, `unzip`, `curl` and `sleep` stubbed: `gh release
   // download` drops the Release's .vsix into --dir; npx logs each tool's
   // arguments and the tokens it saw, and exits with that tool's code, or with
@@ -361,6 +362,7 @@ describe("the marketplace job", () => {
     vsceReads = [VSCE_FOUND],
     unzipExit = 0,
     vsixes = ["ext-0.1.0.vsix"],
+    version = "0.1.0",
     tries,
   }) {
     const bin = mkdtempSync(join(os.tmpdir(), "marketplace-bin-"))
@@ -416,12 +418,12 @@ process.stdout.write(String(read.code))
       : publish.run
     if (oidcHangs)
       script = script.replace(/TRUSTED_LIMIT=\d+/, "TRUSTED_LIMIT=1")
-    const res = spawnSync("bash", ["-e", "-c", script], {
+    const res = spawnSync("bash", ["-eo", "pipefail", "-c", script], {
       encoding: "utf8",
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         REPO: "o/r",
-        VERSION: "0.1.0",
+        VERSION: version,
         PACKAGES: "./*.vsix",
         VSCE_PAT: vsce,
         OVSX_PAT: ovsx,
@@ -469,13 +471,39 @@ process.stdout.write(String(read.code))
     expect(doc.jobs.release.outputs.version).toBe(
       "${{ steps.version.outputs.version }}",
     )
-    expect(publish.env.VERSION).toBe("${{ needs.release.outputs.version }}")
   })
 
-  it("reads the caller's input and the three named secrets, with no table keyed on the repo", () => {
-    expect(publish.env.PACKAGES).toBe("${{ inputs.marketplace_packages }}")
-    expect(publish.env.VSCE_PAT).toBe("${{ secrets.VSCE_PAT }}")
-    expect(publish.env.OVSX_PAT).toBe("${{ secrets.OVSX_PAT }}")
+  it("#205 is the one step of this job too, handed the input and the secrets by name", () => {
+    expect(job.steps).toHaveLength(1)
+    expect(call.uses).toBe(
+      "chrisgriffin/workflows/.github/actions/vscode-publish@develop",
+    )
+    expect(call.with).toEqual({
+      version: "${{ needs.release.outputs.version }}",
+      packages: "${{ inputs.marketplace_packages }}",
+      "vsce-pat": "${{ secrets.VSCE_PAT }}",
+      "ovsx-pat": "${{ secrets.OVSX_PAT }}",
+    })
+    expect(Object.keys(vscode.inputs)).toEqual(Object.keys(call.with))
+  })
+
+  it("#205 hands the caller the released version, so a job of its own can publish it", () => {
+    expect(doc.on.workflow_call.outputs.version.value).toBe(
+      "${{ jobs.release.outputs.version }}",
+    )
+  })
+
+  it("reads its inputs from the environment, with no table keyed on the repo", () => {
+    expect(publish.shell).toBe("bash")
+    expect(publish.env).toEqual({
+      REPO: "${{ github.repository }}",
+      GH_TOKEN: "${{ github.token }}",
+      VERSION: "${{ inputs.version }}",
+      PACKAGES: "${{ inputs.packages }}",
+      VSCE_PAT: "${{ inputs.vsce-pat }}",
+      OVSX_PAT: "${{ inputs.ovsx-pat }}",
+    })
+    expect(publish.run).not.toMatch(/\$\{\{/)
     expect(publish.run).not.toMatch(/case "\$REPO"/)
     expect(Object.keys(doc.on.workflow_call.secrets)).toEqual([
       "VSCE_PAT",
@@ -489,10 +517,17 @@ process.stdout.write(String(read.code))
   it("gates inside the step, never with an if: on a secret", () => {
     // A secret in an `if:` skips the step with no log line — the silent
     // case the notices exist to prevent.
-    for (const s of [job, ...job.steps]) {
+    for (const s of [job, ...job.steps, ...vscode.runs.steps]) {
       expect(String(s.if ?? "")).not.toMatch(/secrets\./)
-      expect(String(s.if ?? "")).not.toMatch(/_PAT/)
+      expect(String(s.if ?? "")).not.toMatch(/_PAT|-pat/)
     }
+  })
+
+  it("#205 fails on an empty version, so a release cannot go green unpublished", () => {
+    const r = runStep({ vsce: "v-pat", oidc: true, version: "" })
+    expect(r.status).toBe(1)
+    expect(r.out).toMatch(/^::error::No version to publish/m)
+    expect(r.calls).toBe("")
   })
 
   it("skips green with a notice when there is no token, without reaching gh or npx", () => {
@@ -637,6 +672,8 @@ process.stdout.write(String(read.code))
       expect(warnings).toHaveLength(1)
       expect(warnings[0]).toContain(REASON)
       expect(warnings[0]).toMatch(/refused or failed.*VSCE_PAT.*2027-01-27/)
+      // #205: a right policy is still refused from a reusable workflow.
+      expect(warnings[0]).toMatch(/policy.*not in a reusable workflow/)
       // vsce's own ::error:: would put a red annotation on a green run.
       expect(r.out).not.toMatch(ERROR)
       expect(r.out).toMatch(/^Verified: VS-Code-Marketplace pub\/ext 0\.1\.0$/m)
@@ -650,7 +687,7 @@ process.stdout.write(String(read.code))
       const errors = r.out.match(ERROR)
       expect(errors).toHaveLength(2)
       expect(errors[0]).toContain(REASON)
-      expect(errors[0]).toMatch(/no VSCE_PAT/)
+      expect(errors[0]).toMatch(/no VSCE_PAT.*not in a reusable workflow/)
       expect(errors[1]).toMatch(/Publish failed: VS-Code-Marketplace$/)
       expect(r.out).not.toMatch(/^::(notice|warning)::/m)
       expect(r.out).toMatch(/^Verified: Open-VSX pub\/ext 0\.1\.0$/m)
@@ -723,11 +760,15 @@ process.stdout.write(String(read.code))
       expect(pins[0]).toMatch(/^4\.\d+\.\d+$/)
     })
 
-    it("runs vsce on Node 22 whatever Node the caller builds with", () => {
-      const node = job.steps.find(s =>
-        s.uses?.startsWith("actions/setup-node@"),
-      )
+    it("sets up Node 22, then the fleet's npm, whatever the caller builds with", () => {
+      const [node, npm, last] = vscode.runs.steps
+      expect(vscode.runs.steps).toHaveLength(3)
+      expect(node.uses).toMatch(/^actions\/setup-node@/)
       expect(node.with["node-version"]).toBe("22")
+      expect(npm.uses).toBe(
+        "chrisgriffin/workflows/.github/actions/setup-npm@develop",
+      )
+      expect(last).toBe(publish)
     })
   })
 

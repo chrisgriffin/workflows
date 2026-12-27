@@ -1,0 +1,286 @@
+# The fleet's one publish of a VS Code extension: takes the .vsix a GitHub
+# Release carries and publishes it to the VS Code Marketplace and Open VSX,
+# downloaded by version so each listing is byte-identical to the attachment
+# (ops#1358, #16, #18).
+#
+# #205. An action, not a job in a reusable workflow, because the Marketplace
+# matches its Trusted Publishing policy against the ID token's
+# `job_workflow_ref`: the file the publishing job belongs to. A job in a
+# reusable workflow belongs to that workflow, so a policy naming the caller's
+# file is refused with "401 The token could not be exchanged for the specified
+# publisher". An action's steps run in the caller's own job, which belongs to
+# the caller's file. Microsoft does not document this. It was measured: one
+# run, one policy, 200 from a job in the named file and 401 from a reusable
+# workflow (https://github.com/chrisgriffin/token-atlas/actions/runs/52075496948).
+#
+# The calling job runs after the release, in the same run and not a separate
+# workflow on `release: published`: a Release made with GITHUB_TOKEN starts no
+# workflow. It is never gated on whether this run made the Release (#16), so a
+# re-run still publishes a Release whose publish failed. `--skip-duplicate`
+# (vsce and ovsx both have it) makes a version already on a registry a green
+# no-op, so a retry after a partial success, or a hotfix that bumped nothing,
+# is never red for that alone; any other failure is.
+#
+# The two registries are independent: each publishes or says why not, one
+# failing never skips the other, and the step fails at the end if either did.
+# Each tool is handed only its own stored token (`env -u` drops the other's
+# PAT). Neither is kept from the job's ID token: when the job grants
+# `id-token: write`, the runner's ID-token request variables reach every step
+# in it, vsce included (#31, README).
+#
+# "No token yet" is gated INSIDE the step, not in an `if:`: a secret in an
+# `if:` skips with no log line. It says so in a notice per registry, so the day
+# a token lands it is visible that publishing started.
+#
+# Each token's tool reads it from the environment (`VSCE_PAT`, `OVSX_PAT`), so
+# no token is ever on a command line. vsce is pinned to an exact 4.x, the
+# first major with trusted publishing and the one the fleet's extension
+# packages with, and ovsx to an exact version. vsce 4 needs Node 22, so this
+# sets that up itself, whatever the caller builds with.
+#
+# #195. A job granting `id-token: write` publishes to the Marketplace by
+# trusted publishing first (`vsce publish --oidc`): the run's ID token,
+# matched to a policy on the publisher's page, no stored secret. Microsoft
+# retires the global PATs `VSCE_PAT` is one of on 2027-01-27. vsce never
+# falls back by itself, so this step does: any failure of the trusted attempt
+# publishes with `VSCE_PAT` when the caller passes one, under a warning with
+# vsce's reason, so a policy that is missing or does not match never costs a
+# release its Marketplace publish while a token works. With no `VSCE_PAT` the
+# failure reds the job. The order is the reverse of Open VSX's below, where a
+# stored token wins.
+#
+# #22. With no `OVSX_PAT`, a job granting `id-token: write` publishes to Open
+# VSX by trusted publishing instead: no stored secret. Open VSX matches its
+# registration on the ID token's `workflow_ref`, the file that started the run.
+#
+# #33. A publish command exiting 0 says the registry accepted the upload, not
+# that it serves the version, so each registry this run published to is then
+# asked for that version on its public read API, with no token. A registry
+# takes time to show a new version, so "not there yet" is polled for a bounded
+# time: READ_BACK_TRIES tries, READ_BACK_WAIT seconds apart, about ten minutes.
+# What the last try said decides. The registry answered without the version:
+# MISSING. It could not be reached, or its answer could not be read: UNCHECKED,
+# neither verified nor known missing. Both red the job, the same as a failed
+# publish, and a re-run checks again. A registry this run skipped is not asked.
+#
+# An action cannot set its job's timeout, so the caller sets
+# `timeout-minutes: 30`. That holds the read-back's bound for one extension
+# identity (publisher/name/version) with every try hanging to curl's
+# --max-time, on top of the publishes and of a trusted attempt cut off at
+# TRUSTED_LIMIT: a job killed mid-poll would report neither word. Packages of
+# one identity, such as one extension's platform-specific .vsix files, are read
+# once. Each further identity `packages` matches adds 2 x 20 x 15s to the worst
+# case, so a caller publishing more than one extension raises the timeout first.
+name: Publish a VS Code extension
+description: >-
+  Publish a GitHub Release's .vsix to the VS Code Marketplace and Open VSX, by
+  trusted publishing or a stored token, and read each publish back.
+
+inputs:
+  version:
+    description: The released version, without its `v`.
+    required: true
+  packages:
+    description: >-
+      Glob of packaged VS Code extensions (`./*.vsix`), matched against the
+      Release's own assets.
+    required: true
+  vsce-pat:
+    description: >-
+      The VS Code Marketplace publisher token, a global Azure DevOps PAT. Used
+      only when the job does not grant `id-token: write` or trusted publishing
+      fails. Microsoft retires global PATs on 2027-01-27 (README).
+    required: false
+    default: ""
+  ovsx-pat:
+    description: >-
+      An Open VSX (open-vsx.org) access token, which wins over trusted
+      publishing there. Its namespace must already exist and match the
+      extension's publisher.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version: "22"
+
+    - uses: chrisgriffin/workflows/.github/actions/setup-npm@develop
+
+    - name: Publish to the VS Code Marketplace and Open VSX
+      shell: bash
+      env:
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        PACKAGES: ${{ inputs.packages }}
+        VSCE_PAT: ${{ inputs.vsce-pat }}
+        OVSX_PAT: ${{ inputs.ovsx-pat }}
+      run: |
+        if [ -z "$VERSION" ]; then
+          echo "::error::No version to publish: the calling job passed an empty \`version\`."
+          exit 1
+        fi
+        # Set by the runner only when the caller grants `id-token: write`.
+        OIDC="${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+        if [ -z "$VSCE_PAT" ] && [ -z "$OVSX_PAT" ] && [ -z "$OIDC" ]; then
+          echo "::notice::Marketplace publish skipped: no VSCE_PAT or OVSX_PAT secret, and no id-token: write, on $REPO."
+          exit 0
+        fi
+        DIR=$(mktemp -d)
+        gh release download "v$VERSION" --repo "$REPO" --dir "$DIR"
+        cd "$DIR"
+        FAILED=""
+        PUBLISHED=""
+        publish_to() { # a registry, then the command that publishes to it
+          REGISTRY=$1
+          shift
+          if "$@"; then
+            PUBLISHED="$PUBLISHED $REGISTRY"
+          else
+            FAILED="$FAILED $REGISTRY"
+          fi
+        }
+        # $PACKAGES is deliberately unquoted below: a glob from the caller's input.
+        VSCE=@vscode/vsce@4.1.1
+        TRUSTED_LIMIT=300
+        marketplace() { # #195: trusted publishing, then the stored token (this file's header)
+          if [ -n "$OIDC" ]; then
+            SAID=$(mktemp)
+            # vsce reports its error as an `::error::` command, which would
+            # leave a red annotation on a run the stored token then saves.
+            # Its two sign-in fetches carry no timeout of their own, so a
+            # stalled endpoint is cut off here and the stored token goes.
+            # shellcheck disable=SC2086
+            timeout -k 10 "$TRUSTED_LIMIT" env -u VSCE_PAT -u OVSX_PAT npx --yes "$VSCE" publish --oidc --skip-duplicate --packagePath $PACKAGES 2>&1 |
+              sed 's/^::error::/vsce error: /' | tee "$SAID"
+            SAID_EXIT=${PIPESTATUS[0]}
+            [ "$SAID_EXIT" -ne 0 ] || return 0
+            if [ "$SAID_EXIT" -eq 124 ] || [ "$SAID_EXIT" -eq 137 ]; then
+              WHY="timed out after ${TRUSTED_LIMIT}s"
+            else
+              WHY=$(grep -m 1 -E '^((vsce|npm) error|[A-Za-z]*Error:)' "$SAID" || tail -n 1 "$SAID")
+            fi
+            WHY="Trusted publishing to the VS Code Marketplace was refused or failed (${WHY:-no output})"
+            if [ -z "$VSCE_PAT" ]; then
+              echo "::error::$WHY, and there is no VSCE_PAT secret on $REPO to fall back to. Check the publisher's Trusted Publishing policy, and that this job is written in the workflow file it names, not in a reusable workflow."
+              return 1
+            fi
+            echo "::warning::$WHY. Publishing with the stored VSCE_PAT instead, which Microsoft retires on 2027-01-27. Before then, check the publisher's Trusted Publishing policy, and that this job is written in the workflow file it names, not in a reusable workflow."
+          fi
+          # shellcheck disable=SC2086
+          env -u OVSX_PAT npx --yes "$VSCE" publish --skip-duplicate --packagePath $PACKAGES
+        }
+        if [ -z "$VSCE_PAT" ] && [ -z "$OIDC" ]; then
+          echo "::notice::VS Code Marketplace publish skipped: no VSCE_PAT secret, and no id-token: write, on $REPO."
+        else
+          publish_to VS-Code-Marketplace marketplace
+        fi
+        if [ -n "$OVSX_PAT" ]; then
+          # shellcheck disable=SC2086
+          publish_to Open-VSX env -u VSCE_PAT npx --yes ovsx@1.3.0 publish --skip-duplicate --packagePath $PACKAGES
+        elif [ -n "$OIDC" ]; then
+          # #22: trusted publishing, the run's OIDC ID token traded for a
+          # short-lived publishing token; the flag fails rather than falls
+          # back when the exchange does.
+          # shellcheck disable=SC2086
+          publish_to Open-VSX env -u VSCE_PAT npx --yes ovsx@1.3.0 publish --trusted-publishing --skip-duplicate --packagePath $PACKAGES
+        else
+          echo "::notice::Open VSX publish skipped: no OVSX_PAT secret, and no id-token: write, on $REPO."
+        fi
+
+        # #33: read back what was published (this file's header).
+        READ_BACK_TRIES=20
+        READ_BACK_WAIT=30
+        BODY=$(mktemp)
+        read_back() { # a registry and publisher/name/version; prints verified, missing or unchecked
+          if [ "$1" = Open-VSX ]; then
+            CODE=$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' "https://open-vsx.org/api/$2") || CODE=000
+          else
+            # flags 33 is IncludeVersions and ExcludeNonValidated: a version
+            # still in validation, or that failed it, is not served.
+            EXTENSION=${2%/*}
+            CODE=$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' -X POST \
+              -H 'Content-Type: application/json' \
+              -H 'Accept: application/json;api-version=3.0-preview.1' \
+              -d '{"filters":[{"criteria":[{"filterType":7,"value":"'"${EXTENSION/\//.}"'"}]}],"flags":33}' \
+              https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery) || CODE=000
+          fi
+          node -e '
+            const [registry, code, file, version] = process.argv.slice(1)
+            let state = "unchecked"
+            try {
+              const body = JSON.parse(require("fs").readFileSync(file, "utf8"))
+              if (registry === "Open-VSX") {
+                if (code === "200" && body.version === version) state = "verified"
+                else if (code === "404" && body.error) state = "missing"
+              } else if (code === "200" && Array.isArray(body.results)) {
+                const versions = body.results.flatMap(r => r.extensions).flatMap(e => e.versions)
+                state = versions.some(v => v.version === version) ? "verified" : "missing"
+              }
+            } catch {
+              // Not an answer the registry gives: nothing is known.
+            }
+            console.log(state)
+          ' "$1" "$CODE" "$BODY" "${2##*/}"
+        }
+
+        # Each entry is registry/publisher/name/version, the last three out of
+        # the .vsix itself, which is what the tools published. An unreadable
+        # one stops here, red: $() carries node's failure on unzip's empty output.
+        CHECKS=""
+        if [ -n "$PUBLISHED" ]; then
+          for PKG in $PACKAGES; do
+            ID=$(unzip -qc "$PKG" extension/package.json | node -e '
+              const m = JSON.parse(require("fs").readFileSync(0, "utf8"))
+              console.log([m.publisher, m.name, m.version].join("/"))
+            ')
+            for REGISTRY in $PUBLISHED; do
+              # One read per identity: platform-specific packages share one.
+              case " $CHECKS " in
+                *" $REGISTRY/$ID "*) ;;
+                *) CHECKS="$CHECKS $REGISTRY/$ID" ;;
+              esac
+            done
+          done
+        fi
+        UNVERIFIED=""
+        TRY=0
+        while [ -n "$CHECKS" ] && [ "$TRY" -lt "$READ_BACK_TRIES" ]; do
+          [ "$TRY" -eq 0 ] || sleep "$READ_BACK_WAIT"
+          TRY=$((TRY + 1))
+          LEFT=""
+          UNVERIFIED=""
+          for CHECK in $CHECKS; do
+            REGISTRY=${CHECK%%/*}
+            ID=${CHECK#*/}
+            STATE=$(read_back "$REGISTRY" "$ID")
+            if [ "$STATE" = verified ]; then
+              echo "Verified: $REGISTRY ${ID%/*} ${ID##*/}"
+            else
+              echo "Try $TRY of $READ_BACK_TRIES: $REGISTRY ${ID%/*} ${ID##*/}: $STATE"
+              LEFT="$LEFT $CHECK"
+              UNVERIFIED="$UNVERIFIED $STATE=$CHECK"
+            fi
+          done
+          CHECKS=$LEFT
+        done
+        BOUND="after $READ_BACK_TRIES tries, ${READ_BACK_WAIT}s apart. Re-run the failed job to check again."
+        for ENTRY in $UNVERIFIED; do
+          CHECK=${ENTRY#*=}
+          ID=${CHECK#*/}
+          WHAT="${CHECK%%/*} ${ID%/*} ${ID##*/}"
+          if [ "${ENTRY%%=*}" = missing ]; then
+            echo "::error::MISSING: $WHAT: the registry answers and does not serve this version, $BOUND"
+          else
+            echo "::error::UNCHECKED: $WHAT: the registry could not be reached or read, so this version is neither verified nor known missing, $BOUND"
+          fi
+        done
+        if [ -n "$FAILED" ]; then
+          echo "::error::Publish failed:$FAILED"
+        fi
+        if [ -n "$FAILED" ] || [ -n "$UNVERIFIED" ]; then
+          exit 1
+        fi
