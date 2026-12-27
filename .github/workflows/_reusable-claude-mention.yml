@@ -1,18 +1,15 @@
 name: (reusable) Claude Mention
 
-# Does two jobs. It replies to two things: a real `@claude` mention by the
-# repo's owner, a member or a collaborator (cgio-agent too, in a comment or a
-# review, unless it carries a machine marker; see the guard below), and any
+# Replies to two things: a real `@claude` mention by the repo's owner,
+# a member or a collaborator (cgio-agent too, in a comment or a review, unless it carries a machine marker; see the guard below), and any
 # comment or review the repo owner writes (ops#1202, Chris 2026-09-29: a reply in progress must be
 # visible on the thread as a placeholder, never silent). Either way the first
 # thing on the thread is a ⏳ placeholder comment, which mention.yml later
-# replaces with the reply, or with ❌. And it grooms: any issue opened by the
-# owner, a member or a collaborator (cgio-agent included) dispatches
-# groom-on-open.yml on the operator (ops#2639), with no placeholder and no
-# reply unless the issue also mentions `@claude`. One already claimed by
-# the time it sends is not groomed (#189).
+# replaces with the reply, or with ❌. It grooms nothing: the operator's own
+# webhook starts a new issue's groom (#202), and sends none while this file
+# still would, so never add that dispatch back here.
 #
-# Nobody else gets a reply or a groom. The caller may be a public repo, and a mention
+# Nobody else gets a reply. The caller may be a public repo, and a mention
 # from a stranger would otherwise post a placeholder and start a Claude run
 # on the operator for anyone who typed the token (the author_association
 # gate below, in both the job `if:` and the detect step).
@@ -72,9 +69,8 @@ jobs:
     # User) is the operator's own identity, so most of what it writes is the
     # loop's machine output, and a reply that re-fired this would loop
     # (ops#155, ops#220/#232). It is also the account a Claude session posts
-    # through when it writes for Chris, so it passes in two cases. An issue
-    # it opens is groomed like any other (ops#2639), never replied to. A
-    # comment or review it writes is answered on a real `@claude` mention,
+    # through when it writes for Chris, so it passes in one case. An issue
+    # it opens is never replied to. A comment or review it writes is answered on a real `@claude` mention,
     # unless it carries an HTML comment marker (`<!--`): every comment the
     # responder and the PR loop write carries one (`<!-- pending-reply -->`,
     # `<!-- reply:placeholder … -->`, `<!-- mention:push -->`, `<!-- pr-run
@@ -89,18 +85,16 @@ jobs:
     # An OWNER comment or review needs no `@claude` — unless it is empty (a
     # bare approval) or a slash command (`/autofix` is the PR loop gate's),
     # dropped here so neither allocates a runner (ops#571). An issue event
-    # needs the mention for a reply; an opened issue passes without one, for
-    # the groom.
+    # needs the mention.
     if: >-
       github.event.sender.type != 'Bot' &&
-      (github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened') || (github.event_name != 'issues' && contains(github.event.comment.body || github.event.review.body, '@claude') && !contains(github.event.comment.body || github.event.review.body, '<!--'))) &&
+      (github.event.sender.login != 'cgio-agent' || (github.event_name != 'issues' && contains(github.event.comment.body || github.event.review.body, '@claude') && !contains(github.event.comment.body || github.event.review.body, '<!--'))) &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association) &&
       (
         (github.event_name == 'issue_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
         (github.event_name == 'pull_request_review_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
         (github.event_name == 'pull_request_review' && (contains(github.event.review.body, '@claude') || (github.event.review.author_association == 'OWNER' && github.event.review.body != '' && !startsWith(github.event.review.body, '/')))) ||
-        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude'))) ||
-        (github.event_name == 'issues' && github.event.action == 'opened')
+        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
       )
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -127,15 +121,14 @@ jobs:
       #
       # An owner comment counts without a mention, unless it is empty (a bare
       # approval) or a slash command: `/autofix` belongs to the PR loop gate.
-      # An issue is a reply only on a real mention, never from cgio-agent;
-      # separately, any opened issue sets `groom` (ops#2639). A cgio-agent
-      # comment or review is a reply only on a real mention with no `<!--`
+      # An issue is a reply only on a real mention, never from cgio-agent. A
+      # cgio-agent comment or review is a reply only on a real mention with no `<!--`
       # marker in it, never on the owner path (the job `if:` says why), and
       # a mention inside a blockquote, lazy continuation lines included,
       # doesn't count for it.
       # The job `if:` above already requires an owner, member or collaborator;
       # the same check here is what a reviewer of this step can verify.
-      - name: Detect a real @claude mention, an owner comment or an opened issue
+      - name: Detect a real @claude mention or an owner comment
         id: detect
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
@@ -177,18 +170,12 @@ jobs:
               ? allowed && e !== 'issues' && !machine && isRealMention(unquoted)
               : allowed && (isRealMention(text) || owner)
             core.setOutput('reply', reply ? 'true' : 'false')
-            // Every opened issue may be groomed (ops#2639), cgio-agent's
-            // included; the check before the dispatch decides (#189).
-            const groom = allowed && e === 'issues' && context.payload.action === 'opened'
-            core.setOutput('groom', groom ? 'true' : 'false')
             if (!allowed) {
               core.info(`Author association is ${author || 'none'}, not OWNER, MEMBER or COLLABORATOR — skipping.`)
             } else if (!reply && agent && machine && e !== 'issues') {
               core.info('A cgio-agent comment carrying a machine marker (<!--), so the operator wrote it — skipping.')
-            } else if (!reply && groom) {
-              core.info('An opened issue with no reply owed — a groom only, no placeholder.')
             } else if (!reply) {
-              core.info('Neither a real @claude mention, an owner comment nor an opened issue — skipping.')
+              core.info('Neither a real @claude mention nor an owner comment — skipping.')
             }
 
       # The placeholder: proof within seconds that the event fired and a reply
@@ -292,89 +279,3 @@ jobs:
 
           echo "Dispatched mention.yml to chrisgriffin/ops" \
                "(thread #$THREAD, kind $EVENT_KIND, actor $ACTOR)."
-
-      # #189: a session that files an issue claims it within a second, and
-      # this job sends about 12 seconds after the event, so the issue is read
-      # as it is now: one claimed, with the owner or closed needs no groom,
-      # and a groom run that only finds that out bills a minute. The groom
-      # makes the same check itself, for a claim that lands after this read,
-      # so a read that fails sends.
-      - name: Check the issue still waits for a groom
-        id: free
-        timeout-minutes: 1
-        if: ${{ !cancelled() && steps.detect.outputs.groom == 'true' }}
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const { owner, repo } = context.repo
-            const number = context.payload.issue.number
-            let why = null
-            try {
-              const { data } = await github.rest.issues.get({
-                owner,
-                repo,
-                issue_number: number,
-              })
-              const holder = data.assignees
-                .map(a => a.login)
-                .find(l => l === 'cgio-agent' || l === owner)
-              if (data.state !== 'open') why = `it is ${data.state}`
-              else if (holder) why = `it is assigned to ${holder}`
-            } catch (err) {
-              core.warning(`Could not read issue #${number}, so its groom is sent: ${err.message}`)
-            }
-            if (why) core.info(`No groom of issue #${number}: ${why}.`)
-            core.setOutput('held', why ? 'true' : 'false')
-
-      # A free opened issue is groomed at once by the operator (ops#2639). Same
-      # identifiers-only boundary; the operator reads the issue itself.
-      # `!cancelled()`, not the implicit `success()`: an issue opened with
-      # `@claude` is a reply and a groom, and a failed mention dispatch above
-      # must not also lose the groom.
-      - name: Dispatch the groom
-        if: ${{ !cancelled() && steps.detect.outputs.groom == 'true' && steps.free.outputs.held != 'true' }}
-        env:
-          GH_TOKEN: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
-          TARGET: ${{ inputs.target }}
-          ISSUE: ${{ github.event.issue.number }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::OPS_GH_TOKEN is not set, so issue #$ISSUE cannot" \
-                 "be dispatched to chrisgriffin/ops for grooming. Mint a" \
-                 "fine-grained PAT with actions:write on that repo and add it" \
-                 "as a repository secret."
-            exit 1
-          fi
-
-          # Every non-transient dispatch failure fails the step (#85): GitHub
-          # answers a token that cannot see chrisgriffin/ops with a 404 on
-          # the workflow URL, so no 404 may be read as "not deployed yet".
-          # A 5xx or a transport error (no HTTP status, `Post "https://…":
-          # …`) is retried, up to three tries, as the mention dispatch above
-          # is (#90).
-          for attempt in 1 2 3; do
-            if out=$(gh workflow run groom-on-open.yml \
-              --repo chrisgriffin/ops \
-              --ref develop \
-              -f target="$TARGET" \
-              -f issue="$ISSUE" 2>&1); then
-              break
-            fi
-            if [ "$attempt" -lt 3 ] && {
-              grep -q 'HTTP 5[0-9][0-9]' <<<"$out" || {
-                ! grep -q 'HTTP [0-9][0-9][0-9]' <<<"$out" &&
-                  grep -Eq '(Get|Post) "https?://' <<<"$out"
-              }
-            }; then
-              echo "Groom dispatch attempt $attempt hit a transient error;" \
-                   "retrying: $out"
-              sleep $((attempt * 5))
-              continue
-            fi
-            echo "::error::Dispatching groom-on-open.yml to chrisgriffin/ops" \
-                 "failed (attempt $attempt): $out"
-            exit 1
-          done
-          echo "Dispatched groom-on-open.yml to chrisgriffin/ops (issue #$ISSUE)."

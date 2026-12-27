@@ -8,7 +8,6 @@
  * pins its own half there, including the ⏳ text both sides agree on.
  */
 const { readWorkflow } = require("./workflow-file")
-const { runWithStubGh } = require("./stub-gh")
 
 const { text, doc } = readWorkflow("_reusable-claude-mention.yml")
 const step = name => text.split(`- name: ${name}`)[1].split("- name:")[0]
@@ -35,7 +34,7 @@ describe("the dispatch job's guard", () => {
     expect(ifIdx).toBeLessThan(stepsIdx)
   })
 
-  it("ignores bot-authored events and cgio-agent, whose replies would loop (ops#155), except an issue cgio-agent opens, which is groomed", () => {
+  it("ignores bot-authored events and cgio-agent, whose replies would loop (ops#155)", () => {
     expect(guard).toContain("github.event.sender.type != 'Bot'")
     expect(guard).toContain("github.event.sender.login != 'cgio-agent'")
   })
@@ -79,9 +78,7 @@ describe("the dispatch job's guard", () => {
 })
 
 describe("the detect step", () => {
-  const detect = step(
-    "Detect a real @claude mention, an owner comment or an opened issue",
-  )
+  const detect = step("Detect a real @claude mention or an owner comment")
 
   it("repeats the association gate where a reviewer can read it", () => {
     expect(detect).toContain(
@@ -93,33 +90,19 @@ describe("the detect step", () => {
     expect(detect).toContain(": allowed && (isRealMention(text) || owner)")
   })
 
-  it("grooms every opened issue, cgio-agent's included, and never replies to an issue unless mentioned", () => {
-    expect(detect).toContain(
-      "allowed && e === 'issues' && context.payload.action === 'opened'",
-    )
-    expect(detect).toContain("e !== 'issues'")
+  // The operator's webhook grooms a new issue, and sends none while this file
+  // names the workflow that does.
+  it("#202 grooms nothing: an opened issue passes only on a mention, and no step sends a groom", () => {
+    expect(guard).not.toContain("github.event.action")
     expect(guard).toContain(
-      "(github.event.sender.login != 'cgio-agent' || (github.event_name == 'issues' && github.event.action == 'opened') || ",
+      "(github.event.sender.login != 'cgio-agent' || (github.event_name != 'issues' && ",
     )
-  })
-
-  it("dispatches groom-on-open.yml with identifiers only, once, after the detect", () => {
-    const groom = doc.jobs.dispatch.steps.find(
-      s => s.name === "Dispatch the groom",
-    )
-    expect(groom.if).toMatch(
-      /^\$\{\{ !cancelled\(\) && steps\.detect\.outputs\.groom == 'true' && /,
-    )
-    expect(groom.run).toMatch(
-      /gh workflow run groom-on-open\.yml \\\n\s+--repo chrisgriffin\/ops \\\n\s+--ref develop/,
-    )
-    expect(groom.run).toContain('-f issue="$ISSUE"')
-    expect(groom.run).not.toContain("${{")
-  })
-
-  it("logs a groom-only run as a groom, not as a skip", () => {
-    expect(detect).toContain("} else if (!reply && groom) {")
-    expect(detect).toContain("a groom only")
+    expect(text).not.toContain("groom-on-open.yml")
+    expect(doc.jobs.dispatch.steps.map(s => s.name)).toEqual([
+      "Detect a real @claude mention or an owner comment",
+      "Post the placeholder",
+      "Dispatch to the operator",
+    ])
   })
 
   it("skips an owner's empty review and slash commands (the PR loop gate owns /autofix)", () => {
@@ -252,7 +235,7 @@ describe("the detect step", () => {
     expect(out.reply).toBe("true")
   })
 
-  it("still never replies to an issue cgio-agent opens, and still grooms it", async () => {
+  it("still never replies to an issue cgio-agent opens", async () => {
     const out = await runDetect("issues", {
       action: "opened",
       sender: { login: "cgio-agent" },
@@ -262,7 +245,18 @@ describe("the detect step", () => {
         body: "@claude",
       },
     })
-    expect(out).toEqual({ reply: "false", groom: "true" })
+    expect(out).toEqual({ reply: "false" })
+  })
+
+  it("#202 replies to an issue opened with a real mention, and to none without", async () => {
+    const opened = body =>
+      runDetect("issues", {
+        action: "opened",
+        sender: { login: "chrisgriffin" },
+        issue: { author_association: "OWNER", title: "t", body },
+      })
+    expect(await opened("@claude look at this")).toEqual({ reply: "true" })
+    expect(await opened("no mention")).toEqual({ reply: "false" })
   })
 
   it("keeps the owner's no-mention path as it was", async () => {
@@ -422,86 +416,5 @@ describe("the dispatch to the operator", () => {
       "OPS_GH_TOKEN",
       "TARGET_TOKEN",
     ])
-  })
-})
-
-// Runs the groom step's own shell with a stub `gh` on PATH, so what is
-// asserted is what the step does, not what its text says.
-describe("the groom dispatch", () => {
-  const groom = doc.jobs.dispatch.steps.find(
-    s => s.name === "Dispatch the groom",
-  )
-  const steps = doc.jobs.dispatch.steps.map(s => s.name)
-
-  const run = ({ token, ghExit = 0, ghOut = "" }) => {
-    const r = runWithStubGh(
-      groom.run,
-      { GH_TOKEN: token, TARGET: "token-atlas", ISSUE: "42" },
-      { otherwise: { exit: ghExit, out: ghOut } },
-    )
-    return { ...r, calls: r.calls.join("\n") }
-  }
-
-  it("runs after the mention dispatch even when that failed: !cancelled(), not success()", () => {
-    expect(groom.if).toMatch(/^\$\{\{ !cancelled\(\) && /)
-    expect(steps.indexOf("Dispatch the groom")).toBeGreaterThan(
-      steps.indexOf("Dispatch to the operator"),
-    )
-  })
-
-  it("with no token, fails with its own error naming the secret, and calls nothing", () => {
-    const r = run({ token: "" })
-    expect(r.status).toBe(1)
-    expect(r.calls).toBe("")
-    expect(r.out).toMatch(/^::error::OPS_GH_TOKEN is not set.*#42.*grooming/m)
-  })
-
-  it("with a token, dispatches groom-on-open.yml with the target and issue", () => {
-    const r = run({ token: "t" })
-    expect(r.status).toBe(0)
-    expect(r.calls).toBe(
-      "workflow run groom-on-open.yml --repo chrisgriffin/ops --ref develop -f target=token-atlas -f issue=42",
-    )
-    expect(r.out).not.toMatch(/::(warning|error)::/)
-  })
-
-  // #85: GitHub answers a token that cannot see chrisgriffin/ops with a 404
-  // on the workflow URL, the same answer it once gave for a groom-on-open.yml
-  // not yet deployed, so no 404 may warn and pass.
-  it("#85 a 404 on the groom-on-open.yml URL (a token that cannot see the operator) fails the step with no warning", () => {
-    const r = run({
-      token: "t",
-      ghExit: 1,
-      ghOut:
-        "HTTP 404: Not Found (https://api.github.com/repos/chrisgriffin/ops/actions/workflows/groom-on-open.yml)",
-    })
-    expect(r.status).not.toBe(0)
-    expect(r.out).not.toMatch(/::warning::/)
-  })
-
-  it.each([
-    "could not find any workflows named groom-on-open.yml",
-    "workflow groom-on-open.yml not found on the default branch",
-  ])("#85 a missing groom-on-open.yml fails the step too: %s", ghOut => {
-    const r = run({ token: "t", ghExit: 1, ghOut })
-    expect(r.status).not.toBe(0)
-    expect(r.out).not.toMatch(/::warning::/)
-  })
-
-  it("a 404 on the bare repo URL (no access to the repo) fails", () => {
-    const r = run({
-      token: "t",
-      ghExit: 1,
-      ghOut:
-        "HTTP 404: Not Found (https://api.github.com/repos/chrisgriffin/ops)",
-    })
-    expect(r.status).not.toBe(0)
-    expect(r.out).not.toMatch(/::warning::/)
-  })
-
-  it("any other dispatch failure still fails the step", () => {
-    const r = run({ token: "t", ghExit: 1, ghOut: "HTTP 500: Server Error" })
-    expect(r.status).not.toBe(0)
-    expect(r.out).not.toMatch(/::warning::/)
   })
 })
