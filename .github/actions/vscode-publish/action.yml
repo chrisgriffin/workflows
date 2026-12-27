@@ -161,10 +161,10 @@ runs:
             fi
             WHY="Trusted publishing to the VS Code Marketplace was refused or failed (${WHY:-no output})"
             if [ -z "$VSCE_PAT" ]; then
-              echo "::error::$WHY, and there is no VSCE_PAT secret on $REPO to fall back to. Check the publisher's Trusted Publishing policy."
+              echo "::error::$WHY, and there is no VSCE_PAT secret on $REPO to fall back to. Check the publisher's Trusted Publishing policy, and that this job is written in the workflow file it names, not in a reusable workflow."
               return 1
             fi
-            echo "::warning::$WHY. Publishing with the stored VSCE_PAT instead, which Microsoft retires on 2027-01-27: check the publisher's Trusted Publishing policy before then."
+            echo "::warning::$WHY. Publishing with the stored VSCE_PAT instead, which Microsoft retires on 2027-01-27. Before then, check the publisher's Trusted Publishing policy, and that this job is written in the workflow file it names, not in a reusable workflow."
           fi
           # shellcheck disable=SC2086
           env -u OVSX_PAT npx --yes "$VSCE" publish --skip-duplicate --packagePath $PACKAGES

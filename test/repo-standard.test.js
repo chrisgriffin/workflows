@@ -179,6 +179,23 @@ jobs:
       expect(run({ "release.yml": bare }).code).toBe(0)
     })
 
+    it("reads only `steps:` as steps, so a list under another key is not one", () => {
+      const list = PUBLISH.replace(
+        "needs: build\n    runs-on: ubuntu-latest",
+        "needs:\n      - build\n    runs-on:\n      - ubuntu-latest",
+      )
+      expect(list).toContain("      - build\n")
+      expect(run({ "release.yml": list }).code).toBe(0)
+    })
+
+    it("fails with no timeout, which the action cannot set for its job", () => {
+      const r = run({
+        "release.yml": PUBLISH.replace("    timeout-minutes: 30\n", ""),
+      })
+      expect(r.code).toBe(1)
+      expect(r.out).toContain("job `publish` sets no timeout-minutes")
+    })
+
     test.each([
       ["a run step", "      - run: echo hi\n"],
       ["a named run step", "      - name: Hi\n        run: echo hi\n"],

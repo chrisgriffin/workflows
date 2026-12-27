@@ -272,7 +272,8 @@ jobs:
 
 A composite action, `.github/actions/vscode-publish`: downloads a Release's
 `.vsix` files and publishes them to each registry it can publish to. It runs
-in a job of the caller's own release stub, after the release:
+in a job of the caller's own release stub, after the release. For an extension
+already on Open VSX, with both trusted publishing setups below done:
 
 ```yaml
 jobs:
@@ -313,8 +314,11 @@ jobs:
   the file that started the run, so it accepts either.
 - Inputs: `version` and `packages` (a glob matched against the Release's
   assets), both required; `vsce-pat` and `ovsx-pat`, both optional, passed
-  from the caller's secrets by name.
-- The job's `timeout-minutes` must be 30, which an action cannot set itself.
+  from the caller's secrets by name. A first release to Open VSX adds
+  `ovsx-pat: ${{ secrets.OVSX_PAT }}`, or the job fails there: Open VSX takes
+  no trusted publish for an extension it does not have.
+- The job's `timeout-minutes` must be 30, which an action cannot set itself;
+  the stub check fails a job without one.
 - The release job above grants no `id-token: write`, so the build and what it
   installs cannot request the sign-in; only the publish job can.
 - The Marketplace is published to with trusted publishing or `VSCE_PAT`, and
@@ -518,7 +522,8 @@ repo is gated by what it ships: `claude-mention.yml` (`target: workflows`) and `
 `build-check.yml` is a plain
 job named `build / ci` (the check every target's ruleset requires; a plain
 job's check-run is its job name alone), that downloads an exact `actionlint` release, checks its sha256
-against the published checksum, lints every workflow here with shellcheck,
+against the published checksum, lints every workflow here with shellcheck, and
+runs shellcheck over every action's `run:` blocks, which actionlint does not read,
 runs `npm run format:check` and `npm run lint`, and runs `npm test`
 (§ Tests); a plain job rather than a call of `_reusable-node-ci.yml`, since
 that body is one of the files under test. `npm run verify` is the same chain

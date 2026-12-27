@@ -93,11 +93,12 @@ on:
         description: >-
           Glob of packaged VS Code extensions (`./*.vsix`), matched against
           the Release's own assets, to publish after the release to the VS
-          Code Marketplace and to Open VSX. A caller granting `id-token:
-          write` publishes by trusted publishing: to the Marketplace first,
-          with its `VSCE_PAT` secret as the fallback, and to Open VSX when it
-          passes no `OVSX_PAT` secret. Without the grant, each registry needs
-          its secret. Empty (the default) publishes nothing.
+          Code Marketplace and to Open VSX. For a caller not yet moved to the
+          `vscode-publish` action (README): the Marketplace refuses trusted
+          publishing from a job in this file, so publishing there needs
+          `VSCE_PAT`. Open VSX publishes with `OVSX_PAT`, or by trusted
+          publishing when the caller grants `id-token: write` and passes none.
+          Empty (the default) publishes nothing.
         required: false
         type: string
         default: ""
@@ -125,10 +126,9 @@ on:
       VSCE_PAT:
         description: >-
           The VS Code Marketplace publisher token, a global Azure DevOps PAT,
-          read only when `marketplace_packages` is set, and used only when
-          the caller does not grant `id-token: write` or trusted publishing
-          fails. A caller publishing nothing passes nothing. Microsoft retires
-          global PATs on 2027-01-27 (README).
+          read only when `marketplace_packages` is set, and the only way that
+          input publishes to the Marketplace. A caller publishing nothing
+          passes nothing. Microsoft retires global PATs on 2027-01-27 (README).
         required: false
       OVSX_PAT:
         description: >-
@@ -178,8 +178,7 @@ jobs:
       # environment is not token-free: it carries NODE_AUTH_TOKEN (below)
       # and, when the caller grants `id-token: write`, the runner's ID-token
       # request variables, so build_command and whatever it installs can
-      # request the ID token npm, the Marketplace and Open VSX accept (#31,
-      # README).
+      # request the ID token npm and Open VSX accept (#31, README).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false

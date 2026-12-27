@@ -9,9 +9,17 @@
  * commit SHA on every GitHub-owned action). What a body's shell does is
  * pinned beside it in the other suites.
  */
-const { readFileSync, readdirSync, statSync } = require("fs")
+const {
+  chmodSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} = require("fs")
+const { spawnSync } = require("child_process")
 const { join } = require("path")
 const yaml = require("js-yaml")
+const { tmp } = require("./tmp")
 
 const ROOT = join(__dirname, "..")
 const WORKFLOWS = join(ROOT, ".github", "workflows")
@@ -177,6 +185,39 @@ describe("this repo's own stubs call the bodies here at develop (README § Versi
       'unexpected key "queue" for "concurrency" section',
     ])
   })
+
+  // actionlint reads no action, so a script moved from a body into one would
+  // lose its shellcheck (#205). `shellcheck` is stubbed: it keeps its stdin.
+  test.each([
+    [0, /^$/],
+    [1, /::error file=\.github\/actions\/vscode-publish\/action\.yml::/],
+  ])(
+    "shellchecks every action's scripts, and exits %i with it",
+    (code, out) => {
+      const { run } = load("build-check.yml").jobs.ci.steps.find(
+        s => s.name === "Shellcheck every action",
+      )
+      const bin = tmp("shellcheck-")
+      writeFileSync(
+        join(bin, "shellcheck"),
+        `#!/bin/sh\ncat >> "${bin}/seen"\nexit ${code}\n`,
+      )
+      chmodSync(join(bin, "shellcheck"), 0o755)
+      const r = spawnSync("bash", ["-e", "-c", run], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      })
+      expect(r.status).toBe(code)
+      expect(r.stdout).toMatch(out)
+      const seen = readFileSync(join(bin, "seen"), "utf8")
+      for (const a of readdirSync(ACTIONS))
+        for (const { run: script } of yaml.load(
+          readFileSync(join(ACTIONS, a, "action.yml"), "utf8"),
+        ).runs.steps)
+          if (script) expect(seen).toContain(script.trim().split("\n").at(-1))
+    },
+  )
 })
 
 // Every body's checkout persists no credential (ops#1685), so git holds no

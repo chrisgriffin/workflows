@@ -64,6 +64,7 @@ function jobs(text) {
   if (start < 0) return null
   const out = {}
   let job = null
+  let under = ""
   for (const line of lines.slice(start + 1)) {
     if (!line.trim() || /^\s*#/.test(line)) continue
     if (/^\S/.test(line)) break
@@ -74,7 +75,11 @@ function jobs(text) {
     }
     if (!job) return null
     const key = line.match(/^ {4}([\w-]+):\s*(.*)$/)
-    if (key) job[key[1]] = key[2].replace(/\s+#.*$/, "").trim()
+    if (key) {
+      under = key[1]
+      job[under] = key[2].replace(/\s+#.*$/, "").trim()
+    }
+    if (under !== "steps") continue
     // A step opens with a dash six spaces in; its other keys are eight in.
     if (/^ {6}- /.test(line)) job.foreign++
     const uses = line.match(/^ {6}(?:- | {2})uses:\s*(\S+)/)
@@ -87,7 +92,7 @@ function jobs(text) {
 }
 
 const HOW =
-  "Make it a `uses:` stub on a chrisgriffin/workflows `_reusable-*.yml` body, configured with inputs, adding the input there if the body lacks it; only work unique to this repo is listed in bespoke_workflows, with its reason in ops's fleet/registry.json."
+  "Make it a `uses:` stub on a chrisgriffin/workflows `_reusable-*.yml` body, configured with inputs, adding the input there if the body lacks it, or, for a publish that must sign in as this file, a job whose every step is a chrisgriffin/workflows action; only work unique to this repo is listed in bespoke_workflows, with its reason in ops's fleet/registry.json."
 for (const file of files) {
   if (bespoke.includes(file)) continue
   const found = jobs(readFileSync(join(DIR, file), "utf8"))
@@ -102,6 +107,11 @@ for (const file of files) {
     if ("steps" in keys) {
       if (!keys.ours || keys.foreign)
         fail(file, `job \`${id}\` runs its own steps. ${HOW}`)
+      else if (!keys["timeout-minutes"])
+        fail(
+          file,
+          `job \`${id}\` sets no timeout-minutes, so a hung step would run for GitHub's six hours.`,
+        )
     } else if (!BODY.test(keys.uses || ""))
       fail(
         file,
