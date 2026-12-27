@@ -304,16 +304,17 @@ ${h2}
 // Marketplace (trusted publishing, else `VSCE_PAT`: #195) and Open VSX
 // (`OVSX_PAT`, else trusted publishing: #22). It is an action so that it runs
 // in a job of the caller's own file, the only job the Marketplace's policy
-// matches (#205); the `marketplace` job here is for a caller that has not
-// moved yet. "No way to publish yet" is a notice per registry, or the day a
+// matches (#205), so the release body publishes no extension. "No way to publish yet" is a notice per registry, or the day a
 // token lands nobody can tell whether publishing started. It reads the .vsix
 // off the Release by version, so re-running a failed publish retries it even
 // though the Release exists. #33: what it published it then reads back.
 // ---------------------------------------------------------------------------
-describe("the marketplace job", () => {
-  // `|| { steps: [] }` so each test, not the whole file, fails without it.
-  const job = doc.jobs.marketplace || { steps: [] }
-  const [call] = job.steps
+describe("the vscode-publish action", () => {
+  // The caller's half, a job no action can set up for itself: README's stub.
+  const [stub] = readFileSync(join(__dirname, "..", "README.md"), "utf8")
+    .match(/^```yaml\n[^]*?^```$/gm)
+    .filter(block => block.includes("/vscode-publish@develop"))
+    .map(block => yaml.load(block.replace(/^```.*$/gm, "")).jobs)
   const vscode = action("vscode-publish")
   const publish = vscode.runs.steps.at(-1)
 
@@ -448,49 +449,44 @@ process.stdout.write(String(read.code))
   const OVSX =
     /^npx --yes ovsx@\d+\.\d+\.\d+ publish --skip-duplicate --packagePath \.\/ext-0\.1\.0\.vsix /m
 
-  it("runs after the release job, only for a caller passing marketplace_packages", () => {
-    expect(job.needs).toBe("release")
-    expect(job.if).toBe("inputs.marketplace_packages != ''")
-    expect(typeof job["timeout-minutes"]).toBe("number")
-    expect(doc.on.workflow_call.inputs.marketplace_packages).toMatchObject({
-      required: false,
-      type: "string",
-      default: "",
-    })
+  it("#206 is the only way to publish an extension: the release body has none", () => {
+    expect(Object.keys(doc.jobs)).toEqual(["release", "republish"])
+    expect(doc.on.workflow_call.inputs.marketplace_packages).toBeUndefined()
+    expect(Object.keys(doc.on.workflow_call.secrets)).toEqual(["NPM_TOKEN"])
+    expect(doc.on.workflow_call.secrets.NPM_TOKEN.required).toBe(false)
   })
 
-  // #16 — the publish used to be a step after `gh release create`, behind
-  // the version step's skip. A failed publish left the Release behind, so a
-  // re-run saw it, skipped, and never retried.
-  it("is not gated on the release job's skip, so a re-run retries the publish", () => {
-    expect(job.if).not.toMatch(/skip/)
-    for (const s of job.steps) expect(String(s.if ?? "")).not.toMatch(/skip/)
-    expect(steps.map(s => s.name)).not.toContain(
-      "Publish to the VS Code Marketplace",
-    )
+  // #16: a publish gated on this run having made the Release would never be
+  // retried by a re-run, which finds the Release made.
+  it("#205 README's stub publishes the version the body hands over, gated on the release alone", () => {
     expect(doc.jobs.release.outputs.version).toBe(
       "${{ steps.version.outputs.version }}",
     )
-  })
-
-  it("#205 is the one step of this job too, handed the input and the secrets by name", () => {
-    expect(job.steps).toHaveLength(1)
-    expect(call.uses).toBe(
-      "chrisgriffin/workflows/.github/actions/vscode-publish@develop",
-    )
-    expect(call.with).toEqual({
-      version: "${{ needs.release.outputs.version }}",
-      packages: "${{ inputs.marketplace_packages }}",
-      "vsce-pat": "${{ secrets.VSCE_PAT }}",
-      "ovsx-pat": "${{ secrets.OVSX_PAT }}",
-    })
-    expect(Object.keys(vscode.inputs)).toEqual(Object.keys(call.with))
-  })
-
-  it("#205 hands the caller the released version, so a job of its own can publish it", () => {
     expect(doc.on.workflow_call.outputs.version.value).toBe(
       "${{ jobs.release.outputs.version }}",
     )
+    expect(stub.publish).toEqual({
+      needs: "release",
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 30,
+      permissions: { contents: "read", "id-token": "write" },
+      steps: [
+        {
+          name: "Publish to the VS Code Marketplace and Open VSX",
+          uses: "chrisgriffin/workflows/.github/actions/vscode-publish@develop",
+          with: {
+            version: "${{ needs.release.outputs.version }}",
+            packages: "./*.vsix",
+            "vsce-pat": "${{ secrets.VSCE_PAT }}",
+          },
+        },
+      ],
+    })
+    expect(stub.release.permissions).toEqual({ contents: "write" })
+    expect(Object.keys(vscode.inputs)).toEqual([
+      ...Object.keys(stub.publish.steps[0].with),
+      "ovsx-pat",
+    ])
   })
 
   it("reads its inputs from the environment, with no table keyed on the repo", () => {
@@ -505,19 +501,12 @@ process.stdout.write(String(read.code))
     })
     expect(publish.run).not.toMatch(/\$\{\{/)
     expect(publish.run).not.toMatch(/case "\$REPO"/)
-    expect(Object.keys(doc.on.workflow_call.secrets)).toEqual([
-      "VSCE_PAT",
-      "OVSX_PAT",
-      "NPM_TOKEN",
-    ])
-    for (const s of Object.values(doc.on.workflow_call.secrets))
-      expect(s.required).toBe(false)
   })
 
   it("gates inside the step, never with an if: on a secret", () => {
     // A secret in an `if:` skips the step with no log line — the silent
     // case the notices exist to prevent.
-    for (const s of [job, ...job.steps, ...vscode.runs.steps]) {
+    for (const s of vscode.runs.steps) {
       expect(String(s.if ?? "")).not.toMatch(/secrets\./)
       expect(String(s.if ?? "")).not.toMatch(/_PAT|-pat/)
     }
@@ -776,7 +765,6 @@ process.stdout.write(String(read.code))
     const r = runStep({ vsce: "v", ovsx: "o", vsceExit: 1, ovsxExit: 1 })
     expect(r.status).not.toBe(0)
     expect(r.out).toMatch(/Publish failed: VS-Code-Marketplace Open-VSX$/m)
-    expect(job["continue-on-error"]).toBeUndefined()
     expect(publish["continue-on-error"]).toBeUndefined()
     expect(publish.run).not.toMatch(/\|\|\s*true/)
   })
@@ -973,8 +961,6 @@ process.stdout.write(String(read.code))
       expect(r.status).toBe(0)
       expect(r.calls).toBe("")
       expect(r.out).not.toMatch(/::error::|Verified|MISSING|UNCHECKED/)
-      // And a repo passing no marketplace_packages never starts the job.
-      expect(job.if).toBe("inputs.marketplace_packages != ''")
     })
 
     it("does not read back a publish that failed: it is already red for that", () => {
@@ -1075,7 +1061,7 @@ process.stdout.write(String(read.code))
       const limit = Number(publish.run.match(/TRUSTED_LIMIT=(\d+)/)[1])
       const grace = Number(publish.run.match(/timeout -k (\d+) /)[1])
       const worst = (tries - 1) * wait + tries * 2 * maxTime
-      expect(job["timeout-minutes"] * 60).toBeGreaterThan(
+      expect(stub.publish["timeout-minutes"] * 60).toBeGreaterThan(
         worst + limit + grace + 5 * 60,
       )
     })
