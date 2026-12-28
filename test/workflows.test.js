@@ -270,7 +270,6 @@ describe("which jobs run on ubuntu-slim (#191)", () => {
     "${{ inputs.extra_build_command == '' && 'ubuntu-slim' || 'ubuntu-latest' }}"
   const RUNNERS = {
     "_reusable-claude-mention.yml › dispatch": "ubuntu-slim",
-    "_reusable-create-github-release.yml › marketplace": "ubuntu-latest",
     "_reusable-create-github-release.yml › release": "ubuntu-latest",
     "_reusable-create-github-release.yml › republish": "ubuntu-latest",
     "_reusable-deploy-pages.yml › build": "ubuntu-latest",

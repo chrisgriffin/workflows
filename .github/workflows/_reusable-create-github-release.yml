@@ -15,7 +15,9 @@ name: Create GitHub Release (reusable)
 #   a site        nothing — checkout, read version, cut notes, release.
 #                 That bare path is what every input below defaults to.
 #   an extension  builds and packages a .vsix first, then attaches it to
-#                 the release  -> `build_command` + `release_assets`.
+#                 the release  -> `build_command` + `release_assets`. The
+#                 caller's next job publishes it, with the `vscode-publish`
+#                 action: the Marketplace refuses a job in this file (#205).
 #   a package     publishes to `npm_registry_url` (GitHub Packages, or npmjs
 #                 by trusted publishing or `NPM_TOKEN`) immediately
 #                 after, in the SAME job                -> `npm_registry_url`.
@@ -89,19 +91,6 @@ on:
         required: false
         type: string
         default: "@chrisgriffin"
-      marketplace_packages:
-        description: >-
-          Glob of packaged VS Code extensions (`./*.vsix`), matched against
-          the Release's own assets, to publish after the release to the VS
-          Code Marketplace and to Open VSX. For a caller not yet moved to the
-          `vscode-publish` action (README): the Marketplace refuses trusted
-          publishing from a job in this file, so publishing there needs
-          `VSCE_PAT`. Open VSX publishes with `OVSX_PAT`, or by trusted
-          publishing when the caller grants `id-token: write` and passes none.
-          Empty (the default) publishes nothing.
-        required: false
-        type: string
-        default: ""
       npm_provenance:
         description: >-
           Publish with `--provenance --access public`, which signs the
@@ -123,20 +112,6 @@ on:
         type: boolean
         default: false
     secrets:
-      VSCE_PAT:
-        description: >-
-          The VS Code Marketplace publisher token, a global Azure DevOps PAT,
-          read only when `marketplace_packages` is set, and the only way that
-          input publishes to the Marketplace. A caller publishing nothing
-          passes nothing. Microsoft retires global PATs on 2027-01-27 (README).
-        required: false
-      OVSX_PAT:
-        description: >-
-          An Open VSX (open-vsx.org) access token, read only when
-          `marketplace_packages` is set. Its namespace must already exist and
-          match the extension's publisher. A caller publishing nothing, or
-          publishing with trusted publishing, passes nothing.
-        required: false
       NPM_TOKEN:
         description: >-
           A publish token for the registry `npm_registry_url` names, read
@@ -378,20 +353,3 @@ jobs:
           provenance: ${{ inputs.npm_provenance }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || (!startsWith(inputs.npm_registry_url, 'https://registry.npmjs.org') && secrets.GITHUB_TOKEN) || '' }}
-
-  # Until every caller publishes from a job of its own (#205): the Marketplace
-  # refuses the ID token of a job in this file, so here only `VSCE_PAT` can
-  # publish there. The action's header has why, and what it does.
-  marketplace:
-    needs: release
-    if: inputs.marketplace_packages != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Publish to the VS Code Marketplace and Open VSX
-        uses: chrisgriffin/workflows/.github/actions/vscode-publish@develop
-        with:
-          version: ${{ needs.release.outputs.version }}
-          packages: ${{ inputs.marketplace_packages }}
-          vsce-pat: ${{ secrets.VSCE_PAT }}
-          ovsx-pat: ${{ secrets.OVSX_PAT }}

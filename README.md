@@ -177,19 +177,14 @@ reads this one's `version` output.
 - Inputs: `node_version` (`22`), `build_command`, `release_assets`,
   `npm_registry_url`, `npm_scope` (`@chrisgriffin`), `npm_provenance`
   (`false`; `true` publishes with `--provenance --access public`, and the stub
-  grants `id-token: write`), `marketplace_packages`
-  (all but the first two defaults empty: the bare path), `floating_major_tag`
+  grants `id-token: write`), `floating_major_tag`
   (`false`; `true` also moves the `vX` tag onto the release, for a repo
-  other repos `uses:` by tag).
+  other repos `uses:` by tag). One with no default shown is empty, and all of
+  them unset is the bare path.
 - Secrets: `NPM_TOKEN` (only with `npm_registry_url`: on the public npm
   registry it is the fallback for trusted publishing, below; GitHub Packages
-  does not need it), `VSCE_PAT` and `OVSX_PAT`
-  (only with `marketplace_packages`). All optional,
-  passed by name.
+  does not need it). Optional, passed by name.
 - Output: `version`, the version released.
-- `marketplace_packages` publishes an extension from a job of this body's own.
-  It is for a caller not yet moved to § `vscode-publish`: Marketplace trusted
-  publishing never works here, so only `VSCE_PAT` can publish.
 - The stub grants `contents: write` (`packages: write` to publish to GitHub
   Packages, `id-token: write` for trusted publishing).
 - The npm publish runs in the release job, right after the Release is
