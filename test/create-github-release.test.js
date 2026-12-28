@@ -460,7 +460,7 @@ process.stdout.write(String(read.code))
 
   // #16: a publish gated on this run having made the Release would never be
   // retried by a re-run, which finds the Release made.
-  it("#205 README's stub publishes the version the body hands over, gated on the release alone", () => {
+  it("#205 README's stub publishes the version the body hands over, only when a release was cut (#209)", () => {
     expect(doc.jobs.release.outputs.version).toBe(
       "${{ steps.version.outputs.version }}",
     )
@@ -469,6 +469,7 @@ process.stdout.write(String(read.code))
     )
     expect(stub.publish).toEqual({
       needs: "release",
+      if: "needs.release.outputs.version != ''",
       "runs-on": "ubuntu-latest",
       "timeout-minutes": 30,
       permissions: { contents: "read", "id-token": "write" },
