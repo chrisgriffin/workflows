@@ -20,7 +20,7 @@ describe("#213 the shared mention hook starts nothing", () => {
     expect(Object.keys(doc.jobs)).toEqual(["dispatch"])
     expect(doc.jobs.dispatch.if).toBe("inputs.target == ''")
     expect(doc.on.workflow_call.inputs.target.required).toBe(true)
-    expect(stub.with.target).not.toBe("")
+    expect(stub.with.target).toBe("workflows")
   })
 
   it("still takes what every stub passes, so none ends red", () => {

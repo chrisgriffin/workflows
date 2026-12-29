@@ -105,9 +105,10 @@ jobs:
 
 The operator's webhook answers a mention, on GitHub's own event, so this body
 runs no job ([#213](https://github.com/chrisgriffin/workflows/issues/213)). It
-stays, with its input and secret names, only while a repo still has the
-`claude-mention.yml` stub that calls it. Remove the stub, never fill the body:
-the webhook replies to nothing while a dispatch is named here.
+stays, with its input and secret names, only while a repo's `develop` or `main`
+still has a stub that calls it: `claude-mention.yml`, or the operator's own
+under another name. Remove the stub, never fill the body: the webhook replies
+to nothing while a dispatch is named here.
 
 ## `_reusable-release-pr.yml` — the rolling release PR
 
