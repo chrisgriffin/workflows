@@ -101,34 +101,13 @@ jobs:
       docs_only_paths: docs/** .claude/** .github/CODEOWNERS
 ```
 
-## `_reusable-claude-mention.yml` — the `@claude` responder
+## `_reusable-claude-mention.yml` — starts nothing
 
-Posts a ⏳ placeholder and dispatches the reply to the operator for a real
-`@claude` mention by the repo's owner, a member or a collaborator, and for any
-comment or review the owner writes. An issue gets a reply only when it mentions
-`@claude`, and never on an event of cgio-agent's; the operator's own webhook
-starts a new issue's groom ([#202](https://github.com/chrisgriffin/workflows/issues/202)).
-A comment or review cgio-agent writes is
-answered only on a real `@claude` mention outside a blockquote, and never
-when it carries an HTML comment marker (`<!--`), which every comment the
-responder and the PR loop write does. Anyone else gets nothing. The dispatch
-retries a GitHub server error (5xx) or a transport error with no HTTP status,
-up to three tries; any other failure, a 4xx included, fails the run and names
-the error.
-
-- Inputs: `target` (required: the repo's overlay name in the operator).
-- Secrets: `OPS_GH_TOKEN` (dispatches `mention.yml` on the operator; `TARGET_TOKEN` in the operator itself).
-- The stub grants `issues: write` and `pull-requests: write`.
-
-```yaml
-jobs:
-  dispatch:
-    uses: chrisgriffin/workflows/.github/workflows/_reusable-claude-mention.yml@develop
-    with:
-      target: token-atlas
-    secrets:
-      OPS_GH_TOKEN: ${{ secrets.OPS_GH_TOKEN }}
-```
+The operator's webhook answers a mention, on GitHub's own event, so this body
+runs no job ([#213](https://github.com/chrisgriffin/workflows/issues/213)). It
+stays, with its input and secret names, only while a repo still has the
+`claude-mention.yml` stub that calls it. Remove the stub, never fill the body:
+the webhook replies to nothing while a dispatch is named here.
 
 ## `_reusable-release-pr.yml` — the rolling release PR
 
@@ -519,7 +498,7 @@ jobs:
 ## This repo's own workflows
 
 The stubs every target carries, calling the bodies above at `develop` so this
-repo is gated by what it ships: `claude-mention.yml` (`target: workflows`) and `build-check.yml`; no release flow (§ Versions).
+repo is gated by what it ships: `claude-mention.yml` (it starts nothing) and `build-check.yml`; no release flow (§ Versions).
 `build-check.yml` is a plain
 job named `build / ci` (the check every target's ruleset requires; a plain
 job's check-run is its job name alone), that downloads an exact `actionlint` release, checks its sha256
@@ -543,8 +522,8 @@ fixtures: the CI gate's scope, the repo standard's budget, docs check and
 docs sync, the release PR's
 version bump, PR list and changelog splice, the release's changelog cut and
 Marketplace publish, token fallback and read-back, the npm publish and its
-token fallback, the sync's refused-push fallback, the mention
-hook's guard.
+token fallback, the sync's refused-push fallback, and that the mention hook
+starts nothing.
 `test/tmp.js` is the tmp-directory helper the CI gate suite imports.
 `test/workflows.test.js` pins what every file here follows: `workflow_call`
 only, secrets declared by name, a timeout on every job, a full commit SHA on
