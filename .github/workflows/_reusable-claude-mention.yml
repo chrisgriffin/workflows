@@ -1,39 +1,10 @@
 name: (reusable) Claude Mention
 
-# Replies to two things: a real `@claude` mention by the repo's owner,
-# a member or a collaborator (cgio-agent too, in a comment or a review, unless it carries a machine marker; see the guard below), and any
-# comment or review the repo owner writes (ops#1202, Chris 2026-09-29: a reply in progress must be
-# visible on the thread as a placeholder, never silent). Either way the first
-# thing on the thread is a ⏳ placeholder comment, which mention.yml later
-# replaces with the reply, or with ❌. It grooms nothing: the operator's own
-# webhook starts a new issue's groom (#202), and sends none while this file
-# still would, so never add that dispatch back here.
-#
-# Nobody else gets a reply. The caller may be a public repo, and a mention
-# from a stranger would otherwise post a placeholder and start a Claude run
-# on the operator for anyone who typed the token (the author_association
-# gate below, in both the job `if:` and the detect step).
-#
-# Called via `workflow_call` from a target repo's thin claude-mention.yml
-# trigger stub (and from ops's own self-mention.yml) (the `on:` event block has to live in the target — GitHub only
-# fires issue_comment/pull_request_review*/issues on the repo where the event
-# happens). Everything else — detection, acknowledgement, dispatch — lives
-# here once (2026-08-20 ADR "Target-side workflow bodies move into ops as
-# reusable workflows"). github context (event payload, sender, comment body)
-# is inherited from the caller, so this reads the caller's event exactly as
-# the old per-target copy did.
-#
-# The caller passes its secrets by name (`secrets:` below), never
-# `secrets: inherit`, so a workflow in another repo sees only what the stub
-# hands it.
-#
-# Required repository secret on every caller:
-#   OPS_GH_TOKEN  # fine-grained PAT, actions:write on chrisgriffin/ops
-#                 # (the built-in GITHUB_TOKEN is scoped to the caller repo
-#                 # and cannot dispatch a workflow on this one)
-# ops itself has no OPS_GH_TOKEN and dispatches with TARGET_TOKEN instead: the
-# ambient GITHUB_TOKEN's actor is github-actions[bot], which mention.yml's
-# claude-code-action step rejects (ops#157).
+# Starts nothing, on purpose (#213). The operator's webhook hears each
+# comment, review and issue itself and starts the reply; it reads this file on
+# `develop` and starts none while a dispatch is named here, so never add one
+# back. The file stays while a repo's `develop` or `main` still has the stub
+# that calls it: a stub whose body is gone ends every run red.
 
 on:
   workflow_call:
@@ -41,241 +12,22 @@ on:
       target:
         required: true
         type: string
+    # Named still, as a stub that passes a name this does not declare ends red.
     secrets:
       OPS_GH_TOKEN:
-        description: Fine-grained PAT with actions write on chrisgriffin/ops, the dispatch target.
+        description: Unused; the stubs still pass it.
         required: false
       TARGET_TOKEN:
-        description: ops's own stand-in for OPS_GH_TOKEN; a target passes nothing here.
+        description: Unused; the operator's own stub still passes it.
         required: false
 
-# Both, not `issues: write` alone: the placeholder is an issue comment, but
-# on a pull request thread GITHUB_TOKEN gets 403 "Resource not accessible by
-# integration" without `pull-requests: write` (checked live on a public
-# caller, 2026-10-20).
-permissions:
-  issues: write
-  pull-requests: write
-
-# Per event, not per thread: a third comment in a burst would otherwise cancel
-# the second one's pending run, and that comment would never get a placeholder.
-concurrency:
-  group: claude-mention-${{ github.event_name }}-${{ github.event.comment.id || github.event.review.id || github.run_id }}
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
   dispatch:
-    # Ignore bot-authored events. cgio-agent (TARGET_TOKEN's actor, a real
-    # User) is the operator's own identity, so most of what it writes is the
-    # loop's machine output, and a reply that re-fired this would loop
-    # (ops#155, ops#220/#232). It is also the account a Claude session posts
-    # through when it writes for Chris, so it passes in one case. An issue
-    # it opens is never replied to. A comment or review it writes is answered on a real `@claude` mention,
-    # unless it carries an HTML comment marker (`<!--`): every comment the
-    # responder and the PR loop write carries one (`<!-- pending-reply -->`,
-    # `<!-- reply:placeholder … -->`, `<!-- mention:push -->`, `<!-- pr-run
-    # … -->`), and a person's question never does. The guard is the marker,
-    # not the author, so the responder's own lines never wake it. The
-    # responder answers by editing its placeholder, an `edited` event this
-    # hook never listens to. Without the mention a cgio-agent comment stays
-    # skipped: groom notes, build reports and audits are posted through it
-    # dozens at a time, and each would start a paid run. Only the repo's OWNER, a MEMBER or a
-    # COLLABORATOR can reach the job at all; the association is read from
-    # whichever of the comment, the review or the issue the event carries.
-    # An OWNER comment or review needs no `@claude` — unless it is empty (a
-    # bare approval) or a slash command (`/autofix` is the PR loop gate's),
-    # dropped here so neither allocates a runner (ops#571). An issue event
-    # needs the mention.
-    if: >-
-      github.event.sender.type != 'Bot' &&
-      (github.event.sender.login != 'cgio-agent' || (github.event_name != 'issues' && contains(github.event.comment.body || github.event.review.body, '@claude') && !contains(github.event.comment.body || github.event.review.body, '<!--'))) &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association) &&
-      (
-        (github.event_name == 'issue_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
-        (github.event_name == 'pull_request_review_comment' && (contains(github.event.comment.body, '@claude') || (github.event.comment.author_association == 'OWNER' && github.event.comment.body != '' && !startsWith(github.event.comment.body, '/')))) ||
-        (github.event_name == 'pull_request_review' && (contains(github.event.review.body, '@claude') || (github.event.review.author_association == 'OWNER' && github.event.review.body != '' && !startsWith(github.event.review.body, '/')))) ||
-        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
-      )
+    # Never true, as every stub names its repo: the run ends skipped, on no runner.
+    if: inputs.target == ''
     runs-on: ubuntu-slim
-    timeout-minutes: 5
-
+    timeout-minutes: 1
     steps:
-      # The job-level `if:` above is a cheap net: `contains()` matches
-      # `@claude` anywhere, including inside backticks/code spans, so a
-      # comment merely quoting the token (documentation, an old error
-      # message, one of the responder's own replies) still starts this job.
-      # This step does the precise check the expression syntax can't: strip
-      # fenced/backtick code before matching, and require the token to look
-      # like a real mention — not glued to another word or hyphenated handle
-      # (so an email address, `@claudexyz`, or a distinct `@claude-bot`
-      # doesn't count) — rather than a bare substring. Case-insensitive to
-      # match the job-level `contains()` gate above it (GH Actions expression
-      # functions are documented case-insensitive) — a capitalized `@Claude`
-      # must not pass that coarse filter and then silently drop here. A
-      # blockquote (GitHub's Quote reply) is deliberately NOT stripped: a
-      # re-ping via quote-reply is a real mention, not a false positive.
-      # ops#155 — a bot-authored reply quoting `@claude` in a code span kept
-      # re-triggering itself; the sender-type guard above stops bot-authored
-      # loops, but a human quoting the token in prose would still
-      # false-positive without this.
-      #
-      # An owner comment counts without a mention, unless it is empty (a bare
-      # approval) or a slash command: `/autofix` belongs to the PR loop gate.
-      # An issue is a reply only on a real mention, never from cgio-agent. A
-      # cgio-agent comment or review is a reply only on a real mention with no `<!--`
-      # marker in it, never on the owner path (the job `if:` says why), and
-      # a mention inside a blockquote, lazy continuation lines included,
-      # doesn't count for it.
-      # The job `if:` above already requires an owner, member or collaborator;
-      # the same check here is what a reviewer of this step can verify.
-      - name: Detect a real @claude mention or an owner comment
-        id: detect
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const strip = s =>
-              (s || '')
-                .replace(/```[\s\S]*?```/g, '')
-                .replace(/~~~[\s\S]*?~~~/g, '')
-                .replace(/`[^`]*`/g, '')
-            const isRealMention = s => /(?<![\w-])@claude(?![\w-])/i.test(strip(s))
-            const e = context.eventName
-            const text =
-              e === 'issue_comment' || e === 'pull_request_review_comment'
-                ? context.payload.comment.body
-                : e === 'pull_request_review'
-                  ? context.payload.review.body
-                  : `${context.payload.issue.body || ''}\n${context.payload.issue.title || ''}`
-            const author = (context.payload.comment || context.payload.review || context.payload.issue || {}).author_association
-            const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(author)
-            const body = (text || '').trim()
-            const owner = author === 'OWNER' && e !== 'issues' && body !== '' && !body.startsWith('/')
-            const agent = context.payload.sender.login === 'cgio-agent'
-            const machine = (text || '').includes('<!--')
-            // On the cgio-agent path a quoted line is not a mention: a session
-            // answering by quote-reply would otherwise dispatch the same
-            // question again. A blockquote runs from a `>` line to the next
-            // blank line (Markdown's lazy continuation renders an unmarked
-            // line after a `>` line inside the quote), so drop all of it.
-            let quoted = false
-            const unquoted = (text || '')
-              .split('\n')
-              .filter(line => {
-                if (/^[ \t]*>/.test(line)) quoted = true
-                else if (line.trim() === '') quoted = false
-                return !quoted
-              })
-              .join('\n')
-            const reply = agent
-              ? allowed && e !== 'issues' && !machine && isRealMention(unquoted)
-              : allowed && (isRealMention(text) || owner)
-            core.setOutput('reply', reply ? 'true' : 'false')
-            if (!allowed) {
-              core.info(`Author association is ${author || 'none'}, not OWNER, MEMBER or COLLABORATOR — skipping.`)
-            } else if (!reply && agent && machine && e !== 'issues') {
-              core.info('A cgio-agent comment carrying a machine marker (<!--), so the operator wrote it — skipping.')
-            } else if (!reply) {
-              core.info('Neither a real @claude mention nor an owner comment — skipping.')
-            }
-
-      # The placeholder: proof within seconds that the event fired and a reply
-      # is coming. mention.yml replaces this same comment with the reply, or
-      # with ❌ and its run link, so it never sits at ⏳. The marker is how
-      # mention.yml finds it; its comment id is what the dispatch carries.
-      # No placeholder at all means the trigger never matched; a ⏳ that never
-      # changes means the dispatch failed — check this run first.
-      # A comment in a review thread gets its placeholder, and so its answer,
-      # as a reply in that thread, dispatched as `r<id>` (ops#3220); the
-      # API replies only to a thread's first comment. Any other event's
-      # placeholder is a PR or issue comment.
-      - name: Post the placeholder
-        id: placeholder
-        if: steps.detect.outputs.reply == 'true'
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
-        with:
-          script: |
-            const p = context.payload
-            const source = p.comment || p.review || p.issue
-            const body =
-              // The marker on its own line: one leading the text makes the
-              // line an HTML block, raw text with no link.
-              `<!-- pending-reply -->\n⏳ Replying to [your comment](${source.html_url}). ` +
-              `<!-- reply:placeholder ${context.eventName} ${source.id} -->`
-            if (context.eventName === 'pull_request_review_comment') {
-              const { data } = await github.rest.pulls.createReplyForReviewComment({
-                ...context.repo,
-                pull_number: p.pull_request.number,
-                comment_id: source.in_reply_to_id || source.id,
-                body,
-              })
-              core.setOutput('id', `r${data.id}`)
-            } else {
-              const { data } = await github.rest.issues.createComment({
-                ...context.repo,
-                issue_number: (p.issue || p.pull_request).number,
-                body,
-              })
-              core.setOutput('id', String(data.id))
-            }
-
-      # Only identifiers cross the boundary — never the comment text. The
-      # operator's agent fetches the body itself with `gh`. Passing untrusted
-      # comment prose through a workflow input would both risk mangling it and
-      # hand an attacker a foothold in the dispatch payload.
-      - name: Dispatch to the operator
-        if: steps.detect.outputs.reply == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.OPS_GH_TOKEN || secrets.TARGET_TOKEN }}
-          TARGET: ${{ inputs.target }}
-          PLACEHOLDER_ID: ${{ steps.placeholder.outputs.id }}
-          EVENT_KIND: ${{ github.event_name }}
-          THREAD: ${{ github.event.issue.number || github.event.pull_request.number }}
-          COMMENT_ID: ${{ github.event.comment.id || github.event.review.id || '' }}
-          ACTOR: ${{ github.event.sender.login }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::OPS_GH_TOKEN is not set. The placeholder is" \
-                 "posted but cannot be dispatched to chrisgriffin/ops." \
-                 "Mint a fine-grained PAT with actions:write on that repo and" \
-                 "add it as a repository secret."
-            exit 1
-          fi
-
-          # A GitHub server error (5xx) or a transport error, which carries
-          # no HTTP status (`Post "https://…": read: connection reset by
-          # peer`, an i/o or TLS timeout), is transient: retry it, up to
-          # three tries, so one blip does not drop the mention (#90).
-          # Anything else, a 4xx above all, fails at once and names gh's
-          # answer.
-          for attempt in 1 2 3; do
-            if out=$(gh workflow run mention.yml \
-              --repo chrisgriffin/ops \
-              --ref develop \
-              -f target="$TARGET" \
-              -f kind="$EVENT_KIND" \
-              -f thread="$THREAD" \
-              -f comment_id="$COMMENT_ID" \
-              -f actor="$ACTOR" \
-              -f placeholder_id="$PLACEHOLDER_ID" 2>&1); then
-              break
-            fi
-            if [ "$attempt" -lt 3 ] && {
-              grep -q 'HTTP 5[0-9][0-9]' <<<"$out" || {
-                ! grep -q 'HTTP [0-9][0-9][0-9]' <<<"$out" &&
-                  grep -Eq '(Get|Post) "https?://' <<<"$out"
-              }
-            }; then
-              echo "Dispatch attempt $attempt hit a transient error;" \
-                   "retrying: $out"
-              sleep $((attempt * 5))
-              continue
-            fi
-            echo "::error::Dispatching mention.yml to chrisgriffin/ops" \
-                 "failed (attempt $attempt): $out"
-            exit 1
-          done
-
-          echo "Dispatched mention.yml to chrisgriffin/ops" \
-               "(thread #$THREAD, kind $EVENT_KIND, actor $ACTOR)."
+      - run: "true"
