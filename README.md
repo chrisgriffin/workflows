@@ -216,7 +216,7 @@ jobs:
 
 ## `_reusable-sync-main-to-develop.yml` — the merge-back
 
-After every push to `main`, opens a PR into `develop` only when the merge needs a person: it conflicts, or it mixes both sides inside one file. Every other merge opens none and pushes nothing, as the fleet's GitHub App puts `main` on `develop` itself.
+After every push to `main`, merges `main` back into `develop`. It is for a repo of another account, such as a system made from [agentic-ds](https://github.com/chrisgriffin/agentic-ds): in this account's repos a GitHub App does it and the job is skipped. It pushes a clean merge whose every file is `main`'s own, and opens a PR when `develop` refuses the push, the merge conflicts, or one file mixes both sides.
 
 - Inputs: none.
 - Secrets: `TARGET_TOKEN` or `RELEASE_PR_TOKEN` (falls back to `GITHUB_TOKEN`).
@@ -246,6 +246,6 @@ The stubs every target carries, calling the bodies above at `develop` so this re
 
 ## Tests
 
-`test/` holds a Jest suite, one file per body, that parses each workflow with `js-yaml` and runs the shell that decides something the way the runner would (`bash -e`, the step's own `env:` names) against throwaway git repos and fixtures: the CI gate's scope, the repo standard's budget, docs check and docs sync, the release PR's version bump, PR list and changelog splice, the release's changelog cut and Marketplace publish, token fallback and read-back, the npm publish and its token fallback, which merge-back opens a pull request, and that the mention hook starts nothing. `test/tmp.js` is the tmp-directory helper the CI gate suite imports. `test/workflows.test.js` pins what every file here follows: `workflow_call` only, secrets declared by name, a timeout on every job, a full commit SHA on every GitHub-owned action, nothing under `chrisgriffin/ops/.github`.
+`test/` holds a Jest suite, one file per body, that parses each workflow with `js-yaml` and runs the shell that decides something the way the runner would (`bash -e`, the step's own `env:` names) against throwaway git repos and fixtures: the CI gate's scope, the repo standard's budget, docs check and docs sync, the release PR's version bump, PR list and changelog splice, the release's changelog cut and Marketplace publish, token fallback and read-back, the npm publish and its token fallback, which merge-back is pushed and which opens a pull request, and that the mention hook starts nothing. `test/tmp.js` is the tmp-directory helper the CI gate suite imports. `test/workflows.test.js` pins what every file here follows: `workflow_call` only, secrets declared by name, a timeout on every job, a full commit SHA on every GitHub-owned action, nothing under `chrisgriffin/ops/.github`.
 
 The suite lives beside the bodies, so a change to a body is checked by the PR that makes it. The repo-standard action's tests lay the real templates with its own sync and prove a filled tree passes the docs check.

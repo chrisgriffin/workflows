@@ -4,7 +4,7 @@
  * `_reusable-sync-main-to-develop.yml` — after every push to main, main is
  * owed to develop. The merge step's shell RUNS here against real git repos
  * in tmp (the spawn-real-git convention): asserting on the YAML's text would
- * only prove the words changed, not that a clean merge opens no PR.
+ * only prove the words changed, not which merge is pushed.
  */
 const { execFileSync } = require("child_process")
 const { mkdtempSync, writeFileSync, readFileSync, rmSync } = require("fs")
@@ -192,8 +192,15 @@ const branches = origin =>
   git(origin, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads")
 
 /** The step run on `makeRepos(o)`: its exit, output, gh calls and origin. */
-function sync({ open, ...o }) {
+function sync({ open, refuses, ...o }) {
   const { origin, work } = makeRepos(o)
+  // As a ruleset that requires a PR does.
+  if (refuses)
+    writeFileSync(
+      join(origin, "hooks", "update"),
+      '#!/bin/sh\n[ "$1" != refs/heads/develop ]\n',
+      { mode: 0o755 },
+    )
   const was = git(origin, "rev-parse", "develop")
   const shim = ghShim(open)
   const r = runStep({ work, shim })
@@ -206,27 +213,39 @@ function sync({ open, ...o }) {
     branch,
     pkg: branch && git(origin, "show", `${branch}:package.json`),
     developMoved: git(origin, "rev-parse", "develop") !== was,
+    developHasMain:
+      git(origin, "merge-base", "develop", "main") ===
+      git(origin, "rev-parse", "main"),
   }
 }
 
-// The App's push was refused for GitHub's hourly limit, this job's six pushes
-// for develop's ruleset, and it opened a PR with nothing in it to review.
-describe("a clean merge of main's own files opens no PR", () => {
-  it.each([
+// A copy of agentic-ds has no App: with no push and no PR, its main never went
+// back to develop.
+describe("a clean merge of main's own files", () => {
+  const CLEAN = [
     ["develop has nothing of its own", {}],
     ["develop has work of its own", { developAdds: true }],
-  ])("%s", (_, o) => {
+  ]
+
+  it.each(CLEAN)("is pushed, with no PR: %s", (_, o) => {
     const r = sync(o)
     expect(r.status).toBe(0)
     expect(r.calls).toBe("")
     expect(r.branch).toBeUndefined()
-    expect(r.stdout).toContain("The loop App puts main on develop.")
+    expect(r.developHasMain).toBe(true)
   })
 
-  it("develop is the App's alone to push: this job never tries", () => {
-    expect(sync({ developAdds: true }).developMoved).toBe(false)
-    const pushes = mergeStep().run.match(/push origin .*/g)
-    expect(pushes).toEqual(['push origin "$BRANCH"'])
+  it.each(CLEAN)("opens a PR when develop refuses the push: %s", (_, o) => {
+    const r = sync({ ...o, refuses: true })
+    expect(r.status).toBe(0)
+    expect(r.developMoved).toBe(false)
+    expect(r.pkg).toContain("0.12.0")
+    expect(r.calls).toMatch(/--body `main` goes back into `develop`\./)
+    expect(r.calls).toContain("because `develop` refused the push")
+  })
+
+  it("is skipped in this account's repos, where an App does it", () => {
+    expect(doc.jobs.sync.if).toBe("github.repository_owner != 'chrisgriffin'")
   })
 
   it("a develop that holds main already says so", () => {

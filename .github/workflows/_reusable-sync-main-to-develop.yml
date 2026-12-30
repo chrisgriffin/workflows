@@ -5,12 +5,15 @@ name: (reusable) Sync main to develop
 # reusable workflows").
 #
 # After every push to main (a merged promotion PR), main goes back into
-# develop, so the two never diverge. The fleet's loop App hears the same push
-# and puts it there (ops ADR-036): develop's ruleset lets only that App push.
-# So this workflow never pushes develop, and a clean merge whose every file is
-# byte for byte main's opens no PR, even where the App has yet to push. It opens one
-# when the merge conflicts, or when it mixes both sides inside one file
-# (develop and main edited different hunks of it, which merges cleanly).
+# develop, so the two never diverge. It is for a repo of another account, such
+# as a system made from chrisgriffin/agentic-ds. In this account's repos a
+# GitHub App hears the same push and does it, so the job is skipped there.
+#
+# A clean merge whose every file is byte for byte main's is pushed to develop.
+# It opens a PR instead when develop refuses the push, as a ruleset that
+# requires a PR does, when the merge conflicts, or when it mixes both sides
+# inside one file (develop and main edited different hunks of it, which merges
+# cleanly).
 #
 # Authenticates with TARGET_TOKEN, falling back to RELEASE_PR_TOKEN, falling
 # back to GITHUB_TOKEN (ops#429, ops#435). The caller passes them by name, so
@@ -40,6 +43,7 @@ permissions:
 
 jobs:
   sync:
+    if: github.repository_owner != 'chrisgriffin'
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
@@ -120,4 +124,8 @@ jobs:
             exit 0
           fi
 
-          echo "::notice::Nothing to review: every file is main's own. The loop App puts main on develop."
+          if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
+            echo "Pushed main to develop."
+            exit 0
+          fi
+          open_sync_pr "\`main\` goes back into \`develop\`. The merge is **clean** and every file it changes is \`main\`'s own, so there is nothing in it to review. It is a PR because \`develop\` refused the push."
