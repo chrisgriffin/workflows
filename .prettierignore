@@ -5,3 +5,7 @@
 morning-briefing.md
 pm-briefing.md
 postcss.config.mjs
+
+# Each repo's CI compares its docs with these by hash, so they keep their
+# wrapped lines.
+.github/actions/repo-standard/templates/

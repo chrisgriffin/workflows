@@ -15,8 +15,7 @@ on:
     inputs:
       command:
         description: >-
-          The command that prints the report as JSON on stdout, run after
-          `npm ci` with the lookback window appended as `--days <n>`.
+          The command that prints the report as JSON on stdout, run after `npm ci` with the lookback window appended as `--days <n>`.
         required: false
         type: string
         default: npm run ga4:report --silent -- --json
