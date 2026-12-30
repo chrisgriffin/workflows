@@ -1,13 +1,13 @@
 name: (reusable) Sync main to develop
 
-# Called via `workflow_call` from every repo's thin sync-main-to-develop.yml
-# trigger stub (2026-08-20 ADR "Target-side workflow bodies move into ops as
-# reusable workflows").
+# Called via `workflow_call` from a repo's thin sync-main-to-develop.yml
+# trigger stub.
 #
 # After every push to main (a merged promotion PR), main goes back into
 # develop, so the two never diverge. It is for a repo of another account, such
 # as a system made from chrisgriffin/agentic-ds. In this account's repos a
-# GitHub App hears the same push and does it, so the job is skipped there.
+# GitHub App hears the same push and does it, so the job is skipped there: one
+# the App does not serve gets no merge-back.
 #
 # A clean merge whose every file is byte for byte main's is pushed to develop.
 # It opens a PR instead when develop refuses the push, as a ruleset that
@@ -93,39 +93,47 @@ jobs:
               --base develop \
               --head "$BRANCH"
             gh pr edit "$BRANCH" --add-label no-issue 2>/dev/null || true
-            gh pr edit "$BRANCH" --add-reviewer chrisgriffin 2>/dev/null || true
+            gh pr edit "$BRANCH" --add-reviewer "$GITHUB_REPOSITORY_OWNER" 2>/dev/null || true
           }
-
-          git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch origin
-          git reset --hard origin/develop
-          if git merge-base --is-ancestor origin/main HEAD; then
-            echo "develop already holds main."
-            exit 0
-          fi
 
           # `a`, `b`: the paths on stdin as Markdown.
           named() { awk '{ printf "%s`%s`", (NR > 1 ? ", " : ""), $0 }'; }
 
-          if ! git merge origin/main --no-edit -m "chore: sync main to develop [skip-release]"; then
-            FILES=$(git diff --name-only --diff-filter=U | named)
-            git add -A
-            git commit --no-edit
-            open_sync_pr "\`main\` and \`develop\` conflict in $FILES. This branch carries their merge **with conflict markers still in it**: resolve them here and merge."
-            exit 0
-          fi
+          for _ in 1 2 3; do
+            git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch origin
+            git reset --hard origin/develop
+            if git merge-base --is-ancestor origin/main HEAD; then
+              echo "develop already holds main."
+              exit 0
+            fi
 
-          # The files the merge changed on develop that still differ from
-          # main: each combines both sides, so a person sees it.
-          MIXED=$(comm -12 \
-            <(git diff --name-only origin/develop HEAD | sort) \
-            <(git diff --name-only origin/main HEAD | sort))
-          if [ -n "$MIXED" ]; then
-            open_sync_pr "\`main\` and \`develop\` both changed $(printf '%s\n' "$MIXED" | named). The merge is **clean**, with no conflict markers, but each file combines the two, so it is neither side's version: review it before merging."
-            exit 0
-          fi
+            if ! git merge origin/main --no-edit -m "chore: sync main to develop [skip-release]"; then
+              FILES=$(git diff --name-only --diff-filter=U | named)
+              git add -A
+              git commit --no-edit
+              open_sync_pr "\`main\` and \`develop\` conflict in $FILES. This branch carries their merge **with conflict markers still in it**: resolve them here and merge."
+              exit 0
+            fi
 
-          if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
-            echo "Pushed main to develop."
-            exit 0
-          fi
+            # The files the merge changed on develop that still differ from
+            # main: each combines both sides, so a person sees it.
+            MIXED=$(comm -12 \
+              <(git diff --name-only origin/develop HEAD | sort) \
+              <(git diff --name-only origin/main HEAD | sort))
+            if [ -n "$MIXED" ]; then
+              open_sync_pr "\`main\` and \`develop\` both changed $(printf '%s\n' "$MIXED" | named). The merge is **clean**, with no conflict markers, but each file combines the two, so it is neither side's version: review it before merging."
+              exit 0
+            fi
+
+            if git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin develop; then
+              echo "Pushed main to develop."
+              exit 0
+            fi
+            # A develop that moved since the fetch is merged again; one that did
+            # not refused the push.
+            WAS=$(git rev-parse origin/develop)
+            git -c "http.extraheader=AUTHORIZATION: basic $AUTH" fetch origin
+            if [ "$(git rev-parse origin/develop)" = "$WAS" ]; then break; fi
+          done
+
           open_sync_pr "\`main\` goes back into \`develop\`. The merge is **clean** and every file it changes is \`main\`'s own, so there is nothing in it to review. It is a PR because \`develop\` refused the push."

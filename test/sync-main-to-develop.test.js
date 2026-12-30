@@ -74,7 +74,7 @@ describe("the conflict PR", () => {
     // PAT's actor was the reviewer (GitHub rejects a request from a PR's own
     // author), silently leaving the branch pushed with no PR at all.
     expect(mergeStep().run).toMatch(
-      /gh pr edit "\$BRANCH" --add-reviewer chrisgriffin 2>\/dev\/null \|\| true/,
+      /gh pr edit "\$BRANCH" --add-reviewer "\$GITHUB_REPOSITORY_OWNER" 2>\/dev\/null \|\| true/,
     )
   })
 })
@@ -168,6 +168,7 @@ function runStep({ work, shim }) {
         ...process.env,
         PATH: `${shim.dir}:${process.env.PATH}`,
         GH_TOKEN: "t",
+        GITHUB_REPOSITORY_OWNER: "acme",
       },
     })
     return { status: 0, stdout, stderr: "" }
@@ -192,8 +193,27 @@ const branches = origin =>
   git(origin, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads")
 
 /** The step run on `makeRepos(o)`: its exit, output, gh calls and origin. */
-function sync({ open, refuses, ...o }) {
+function sync({ open, refuses, moves, ...o }) {
   const { origin, work } = makeRepos(o)
+  // Another PR merges into develop between the job's fetch and its push.
+  if (moves) {
+    const tree = git(origin, "rev-parse", "develop^{tree}")
+    const next = git(
+      work,
+      "commit-tree",
+      tree,
+      "-p",
+      "develop",
+      "-m",
+      "feat: new",
+    )
+    git(work, "push", "-q", origin, `${next}:refs/heads/next`)
+    writeFileSync(
+      join(origin, "hooks", "pre-receive"),
+      "#!/bin/sh\n[ -e moved ] && exit 0\n: > moved\nunset GIT_QUARANTINE_PATH\ngit update-ref refs/heads/develop refs/heads/next\nexit 1\n",
+      { mode: 0o755 },
+    )
+  }
   // As a ruleset that requires a PR does.
   if (refuses)
     writeFileSync(
@@ -212,6 +232,7 @@ function sync({ open, refuses, ...o }) {
     calls: ghCalls(shim.log),
     branch,
     pkg: branch && git(origin, "show", `${branch}:package.json`),
+    log: git(origin, "log", "--format=%s", "develop"),
     developMoved: git(origin, "rev-parse", "develop") !== was,
     developHasMain:
       git(origin, "merge-base", "develop", "main") ===
@@ -244,6 +265,14 @@ describe("a clean merge of main's own files", () => {
     expect(r.calls).toContain("because `develop` refused the push")
   })
 
+  it("is merged again when develop moved under the push", () => {
+    const r = sync({ moves: true })
+    expect(r.status).toBe(0)
+    expect(r.calls).toBe("")
+    expect(r.developHasMain).toBe(true)
+    expect(r.log).toContain("feat: new")
+  })
+
   it("is skipped in this account's repos, where an App does it", () => {
     expect(doc.jobs.sync.if).toBe("github.repository_owner != 'chrisgriffin'")
   })
@@ -269,7 +298,7 @@ describe("a merge that needs a person opens a PR", () => {
     )
     expect(r.calls).toMatch(/conflict markers still in it/)
     expect(r.calls).toContain("--base develop")
-    expect(r.calls).toContain("--add-reviewer chrisgriffin")
+    expect(r.calls).toContain("--add-reviewer acme")
     expect(r.developMoved).toBe(false)
   })
 
@@ -297,7 +326,7 @@ describe("a merge that needs a person opens a PR", () => {
       /--body `main` and `develop` both changed `package\.json`\./,
     )
     expect(r.calls).not.toMatch(/conflict markers still in it/i)
-    expect(r.calls).toContain("--add-reviewer chrisgriffin")
+    expect(r.calls).toContain("--add-reviewer acme")
     expect(r.developMoved).toBe(false)
   })
 })
