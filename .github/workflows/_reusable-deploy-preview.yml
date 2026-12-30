@@ -59,10 +59,7 @@ jobs:
     # it stays a draft until Chris marks it ready, and he reviews it from the
     # preview (chrisgriffin.io#1811). Forks and Dependabot cannot read the secret.
     if: >-
-      (github.event.pull_request.draft == false ||
-      github.head_ref == 'release/next') &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
+      (github.event.pull_request.draft == false || github.head_ref == 'release/next') && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-slim
     # A build takes about 2 minutes and can queue behind another; a failed
     # one times the wait out.
@@ -114,10 +111,7 @@ jobs:
           NETLIFY_PREVIEW_HOOK: ${{ secrets.NETLIFY_PREVIEW_HOOK }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: >-
-          curl -fsS -X POST -d '{}'
-          --url-query "trigger_branch=$BRANCH"
-          --url-query "trigger_title=Preview of PR $PR_NUMBER"
-          "$NETLIFY_PREVIEW_HOOK"
+          curl -fsS -X POST -d '{}' --url-query "trigger_branch=$BRANCH" --url-query "trigger_title=Preview of PR $PR_NUMBER" "$NETLIFY_PREVIEW_HOOK"
 
       - name: Link the preview on the PR
         id: link

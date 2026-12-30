@@ -12,9 +12,7 @@
 # up after them.
 name: Repo standard
 description: >-
-  Budget CLAUDE.md, hold docs/ to the fleet's templates, scan the paths a
-  caller names for a rule restated outside its home, and hold every workflow
-  file to a thin stub on this repo's bodies.
+  Budget CLAUDE.md, hold docs/ to the fleet's templates, scan the paths a caller names for a rule restated outside its home, and hold every workflow file to a thin stub on this repo's bodies.
 
 inputs:
   claude-md-budget:
@@ -23,33 +21,22 @@ inputs:
     default: ""
   docs-owed:
     description: >-
-      Space-separated fleet doc templates the repo owes under docs/ (any of
-      `adr-index architecture releasing testing`). Empty owes none; the rest
-      of the docs/ standard still applies.
+      Space-separated fleet doc templates the repo owes under docs/ (any of `adr-index architecture releasing testing`). Empty owes none; the rest of the docs/ standard still applies.
     required: false
     default: ""
   rules-scan:
     description: >-
-      Space-separated paths (files, or directories scanned for `*.md`) held
-      to rules.json: none may restate a rule outside its home, and a home in
-      this checkout must state its rule. Empty scans nothing; CLAUDE.md is
-      then held to the rules only when claude-md-budget is set.
+      Space-separated paths (files, or directories scanned for `*.md`) held to rules.json: none may restate a rule outside its home, and a home in this checkout must state its rule. Empty scans nothing; CLAUDE.md is then held to the rules only when claude-md-budget is set.
     required: false
     default: ""
   bespoke-workflows:
     description: >-
-      Space-separated `.github/workflows/` file names whose work is unique to
-      the repo, so they may run their own steps; every other file must be a
-      `uses:` stub on a chrisgriffin/workflows body. `*` excuses every file,
-      for the operator itself. ops's fleet/registry.json holds each name with
-      its reason. Empty (the default) excuses none.
+      Space-separated `.github/workflows/` file names whose work is unique to the repo, so they may run their own steps; every other file must be a `uses:` stub on a chrisgriffin/workflows body. `*` excuses every file, for the operator itself. ops's fleet/registry.json holds each name with its reason. Empty (the default) excuses none.
     required: false
     default: ""
   enforce-stubs:
     description: >-
-      `true` fails the stub check on a finding; anything else (the default)
-      reports each one as a warning and passes, so callers move their
-      workflows onto bodies before it can turn their gate red.
+      `true` fails the stub check on a finding; anything else (the default) reports each one as a warning and passes, so callers move their workflows onto bodies before it can turn their gate red.
     required: false
     default: "false"
 

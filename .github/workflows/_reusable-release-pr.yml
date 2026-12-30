@@ -63,32 +63,20 @@ on:
         default: ""
       version_files:
         description: >-
-          JSON files whose `"version"` value follows package.json
-          (space-separated), such as a plugin manifest. Set in place after the
-          bump, so the file keeps its own formatting, and committed with the
-          release. Needs no install.
+          JSON files whose `"version"` value follows package.json (space-separated), such as a plugin manifest. Set in place after the bump, so the file keeps its own formatting, and committed with the release. Needs no install.
         type: string
         required: false
         default: ""
       extra_build_gate_command:
         description: >-
-          Optional command run BEFORE the install, deciding whether
-          extra_build_command is worth running at all. Exit 0 = needed; any
-          non-zero exit = skip both the install and the hook. Ignored when
-          extra_build_command is empty. Must not need node_modules - it runs
-          before npm ci, which is the entire point.
+          Optional command run BEFORE the install, deciding whether extra_build_command is worth running at all. Exit 0 = needed; any non-zero exit = skip both the install and the hook. Ignored when extra_build_command is empty. Must not need node_modules - it runs before npm ci, which is the entire point.
         type: string
         required: false
         default: ""
     secrets:
       RELEASE_PR_TOKEN:
         description: >-
-          A PAT or App token that pushes `release/next` and opens the PR, so
-          the PR's checks fire (GITHUB_TOKEN's events start no workflow).
-          Its account also authors the release commit; a token that cannot
-          read `/user` (an App installation token, like GITHUB_TOKEN) leaves
-          `github-actions[bot]` as the author. Falls back to GITHUB_TOKEN; the
-          checks must then be started by hand.
+          A PAT or App token that pushes `release/next` and opens the PR, so the PR's checks fire (GITHUB_TOKEN's events start no workflow). Its account also authors the release commit; a token that cannot read `/user` (an App installation token, like GITHUB_TOKEN) leaves `github-actions[bot]` as the author. Falls back to GITHUB_TOKEN; the checks must then be started by hand.
         required: false
       NODE_AUTH_TOKEN:
         description: Registry token for the `npm ci` that serves `extra_build_command`; optional.

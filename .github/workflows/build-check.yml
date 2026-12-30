@@ -2,7 +2,7 @@ name: build
 
 # This repo's CI: every workflow and action here is valid GitHub Actions
 # syntax, with shellcheck over every `run:` block, every file is formatted
-# and linted on chrisgriffin/config's shared Prettier and ESLint configs,
+# and linted on @chrisgriffinio/config's shared Prettier and ESLint configs,
 # then the suite under test/ runs each body's shell against fixtures
 # (README § Tests). A plain job rather than a call of _reusable-node-ci.yml:
 # the body it would call is one of the files under test. The job's `name:` is

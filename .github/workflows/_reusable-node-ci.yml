@@ -62,156 +62,87 @@ on:
         default: npm ci
       run:
         description: >-
-          The repo's own gate chain, run after install. Multi-line is fine —
-          it becomes one shell block, so a failing command fails the job.
-          This is the one genuinely per-repo part of a CI gate.
+          The repo's own gate chain, run after install. Multi-line is fine — it becomes one shell block, so a failing command fails the job. This is the one genuinely per-repo part of a CI gate.
         required: true
         type: string
       skip_draft:
         description: >-
-          Skip on a draft PR (a push still runs, except the push to main
-          that `skip_main_push` skips). Matches what most target
-          gates already did with a job-level `if:`.
-
-
-          LEAVING THIS TRUE PUTS A REQUIREMENT ON THE CALLER: the stub's
-          `on: pull_request` MUST list `ready_for_review` in its `types:`.
-          Default types are opened/synchronize/reopened and do NOT include it.
-          Without it: open a draft (this job skips), the caller's mirror job
-          reports the required check GREEN on the skip, mark the PR ready for
-          review, and NOTHING re-fires — so a never-executed pass is the status
-          the branch ruleset sees at merge. The gate is defeated for anything
-          opened as a draft. That shipped live in one repo; another was safe
-          only by inheriting the trigger list from the workflow it replaced,
-          not because anything checked.
-
-
-          Pass `skip_draft: false` if you would rather gate drafts too and not
-          think about trigger types. The default stays true because running the
-          full gate on every draft push is real billed time, and #450 exists
-          because Actions spend got out of hand.
+          Skip on a draft PR (a push still runs, except the push to main that `skip_main_push` skips). Matches what most target gates already did with a job-level `if:`.
+          
+          
+          LEAVING THIS TRUE PUTS A REQUIREMENT ON THE CALLER: the stub's `on: pull_request` MUST list `ready_for_review` in its `types:`. Default types are opened/synchronize/reopened and do NOT include it. Without it: open a draft (this job skips), the caller's mirror job reports the required check GREEN on the skip, mark the PR ready for review, and NOTHING re-fires — so a never-executed pass is the status the branch ruleset sees at merge. The gate is defeated for anything opened as a draft. That shipped live in one repo; another was safe only by inheriting the trigger list from the workflow it replaced, not because anything checked.
+          
+          
+          Pass `skip_draft: false` if you would rather gate drafts too and not think about trigger types. The default stays true because running the full gate on every draft push is real billed time, and #450 exists because Actions spend got out of hand.
         required: false
         type: boolean
         default: true
       skip_main_push:
         description: >-
-          Skip a push to main (#108): it lands a release whose tree the
-          release PR's own run just passed, so running it again only costs
-          minutes and one more chance at a flaky red. Pass
-          `skip_main_push: false` on a job the caller runs only off a pull
-          request (a Node version matrix gated on
-          `github.event_name != 'pull_request'`, say): the release PR never
-          ran it, so the push to main is the one place it runs.
+          Skip a push to main (#108): it lands a release whose tree the release PR's own run just passed, so running it again only costs minutes and one more chance at a flaky red. Pass `skip_main_push: false` on a job the caller runs only off a pull request (a Node version matrix gated on `github.event_name != 'pull_request'`, say): the release PR never ran it, so the push to main is the one place it runs.
         required: false
         type: boolean
         default: true
       knip:
         description: >-
-          Run Knip (https://knip.dev), pinned to one exact version, after the
-          repo's gate, so a PR that leaves an unused file, export or
-          dependency fails. Default false: a repo turns it on in the PR that
-          clears its findings and declares its real entry points in its own
-          `knip.json`, so no repo goes red the day this lands.
+          Run Knip (https://knip.dev), pinned to one exact version, after the repo's gate, so a PR that leaves an unused file, export or dependency fails. Default false: a repo turns it on in the PR that clears its findings and declares its real entry points in its own `knip.json`, so no repo goes red the day this lands.
         required: false
         type: boolean
         default: false
       claude_md_budget:
         description: >-
-          The byte budget for this repo's CLAUDE.md, as a number. Set, the
-          `Budget CLAUDE.md` step fails the gate when the file is over it,
-          when any line is over 400 characters, or when it restates a rule
-          whose one home is the fleet's shared agent docs. Empty (the
-          default) skips that step. A budget is a ratchet: lower it as the
-          file shrinks, never raise it without the inventory that justifies it.
+          The byte budget for this repo's CLAUDE.md, as a number. Set, the `Budget CLAUDE.md` step fails the gate when the file is over it, when any line is over 400 characters, or when it restates a rule whose one home is the fleet's shared agent docs. Empty (the default) skips that step. A budget is a ratchet: lower it as the file shrinks, never raise it without the inventory that justifies it.
         required: false
         type: string
         default: ""
       docs_owed:
         description: >-
-          Space-separated names of the fleet doc templates this repo owes
-          under docs/ (any of `adr-index architecture releasing
-          testing`). The `Check docs/` step holds each to the template's
-          fixed blocks and filled slots. Empty (the default) owes none; the
-          rest of the docs/ standard still applies.
+          Space-separated names of the fleet doc templates this repo owes under docs/ (any of `adr-index architecture releasing testing`). The `Check docs/` step holds each to the template's fixed blocks and filled slots. Empty (the default) owes none; the rest of the docs/ standard still applies.
         required: false
         type: string
         default: ""
       rules_scan:
         description: >-
-          Space-separated paths (files, or directories scanned for `*.md`)
-          the `Check restated rules` step holds to the fleet's rules: none
-          may restate a rule outside its home doc. Empty (the default) scans
-          nothing; CLAUDE.md is then held to the rules only when
-          `claude_md_budget` is set.
+          Space-separated paths (files, or directories scanned for `*.md`) the `Check restated rules` step holds to the fleet's rules: none may restate a rule outside its home doc. Empty (the default) scans nothing; CLAUDE.md is then held to the rules only when `claude_md_budget` is set.
         required: false
         type: string
         default: ""
       bespoke_workflows:
         description: >-
-          Space-separated `.github/workflows/` file names whose work is
-          unique to this repo. The `Check workflows are stubs` step fails any
-          other file with a job that is not a `uses:` call on one of this
-          repo's `_reusable-*.yml` bodies: the fleet's features are bodies
-          here, switched on by a stub and configured by inputs. ops's
-          fleet/registry.json holds each name with its reason. `*` is the
-          operator's own. Empty (the default) excuses none.
+          Space-separated `.github/workflows/` file names whose work is unique to this repo. The `Check workflows are stubs` step fails any other file with a job that is not a `uses:` call on one of this repo's `_reusable-*.yml` bodies: the fleet's features are bodies here, switched on by a stub and configured by inputs. ops's fleet/registry.json holds each name with its reason. `*` is the operator's own. Empty (the default) excuses none.
         required: false
         type: string
         default: ""
       enforce_stubs:
         description: >-
-          `true` fails the gate on a `Check workflows are stubs` finding.
-          `false` (the default) reports each as a warning and passes: every
-          caller is on @develop, so the check lands warning-only and a repo
-          turns it on in the PR that moves its own workflows onto bodies.
+          `true` fails the gate on a `Check workflows are stubs` finding. `false` (the default) reports each as a warning and passes: every caller is on @develop, so the check lands warning-only and a repo turns it on in the PR that moves its own workflows onto bodies.
         required: false
         type: boolean
         default: false
       only_paths:
         description: >-
-          Space-separated git pathspec globs (`components/** .storybook/**`).
-          Set, a pull request that changes none of them skips the gate's
-          steps, and the job still reports its check, so a required check
-          never waits on a run that never started. A push always runs. Empty
-          (the default) runs on every change.
+          Space-separated git pathspec globs (`components/** .storybook/**`). Set, a pull request that changes none of them skips the gate's steps, and the job still reports its check, so a required check never waits on a run that never started. A push always runs. Empty (the default) runs on every change.
         required: false
         type: string
         default: ""
       docs_only_paths:
         description: >-
-          Space-separated git pathspec globs (`docs/** README.md`) that a PR
-          may touch and still count as docs-only, in which case the gate runs
-          Prettier on the changed files instead of the full chain. List only
-          paths nothing in the repo's tests, build or `run` reads. Empty (the
-          default) runs the full chain on every PR.
+          Space-separated git pathspec globs (`docs/** README.md`) that a PR may touch and still count as docs-only, in which case the gate runs Prettier on the changed files instead of the full chain. List only paths nothing in the repo's tests, build or `run` reads. Empty (the default) runs the full chain on every PR.
         required: false
         type: string
         default: ""
     secrets:
       NODE_AUTH_TOKEN:
         description: >-
-          Registry token for `npm ci`. Optional: falls back to the automatic
-          GITHUB_TOKEN. A caller pulling nothing private can ignore it.
-
-
-          A caller that DOES pull a private package from GitHub Packages
-          needs `packages: read` on its own `call` job — the caller's grant is
-          the ceiling — and should pass a token explicitly here rather than
-          using `secrets: inherit`, which would hand every one of that repo's
-          secrets to a workflow in another repo.
-
-
-          A CLASSIC PAT is not required — `secrets.GITHUB_TOKEN` with
-          `packages: read` does resolve a private package. But the "verified
-          across two full green runs" this comment used to cite was NOT
-          evidence of that (ops#528): `actions/setup-node`'s `cache: npm`
-          restored the tarball on both, so `npm ci` never contacted the
-          registry and never exercised the permission at all. The first run
-          to miss the cache — a push to one repo's `main` — 403'd immediately.
-
-          Two assumptions have now been recorded here as measurement. When
-          changing this, verify on a run whose log says the cache was MISSED;
-          a `Cache hit` line means the install proved nothing.
+          Registry token for `npm ci`. Optional: falls back to the automatic GITHUB_TOKEN. A caller pulling nothing private can ignore it.
+          
+          
+          A caller that DOES pull a private package from GitHub Packages needs `packages: read` on its own `call` job — the caller's grant is the ceiling — and should pass a token explicitly here rather than using `secrets: inherit`, which would hand every one of that repo's secrets to a workflow in another repo.
+          
+          
+          A CLASSIC PAT is not required — `secrets.GITHUB_TOKEN` with `packages: read` does resolve a private package. But the "verified across two full green runs" this comment used to cite was NOT evidence of that (ops#528): `actions/setup-node`'s `cache: npm` restored the tarball on both, so `npm ci` never contacted the registry and never exercised the permission at all. The first run to miss the cache — a push to one repo's `main` — 403'd immediately.
+          
+          Two assumptions have now been recorded here as measurement. When changing this, verify on a run whose log says the cache was MISSED; a `Cache hit` line means the install proved nothing.
         required: false
 
 jobs:

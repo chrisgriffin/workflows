@@ -1,13 +1,6 @@
 name: Fleet npm
 description: >
-  Puts the fleet's npm ahead of the one actions/setup-node brings, so CI
-  installs with the npm the Mac writes lockfiles with (workflows#151). Node
-  22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote (npm 11
-  drops optional peer entries npm 10 requires); npm 11's `npm ci` takes
-  either. The bundled npm installs it into its own prefix, never over itself:
-  an npm that replaces its own tree mid-run can crash loading a module the
-  new tree dropped (workflows#157), so a second call in one job does nothing.
-  This file is the one place the fleet's npm version is written.
+  Puts the fleet's npm ahead of the one actions/setup-node brings, so CI installs with the npm the Mac writes lockfiles with (workflows#151). Node 22 bundles npm 10, whose `npm ci` refuses a lockfile npm 11 wrote (npm 11 drops optional peer entries npm 10 requires); npm 11's `npm ci` takes either. The bundled npm installs it into its own prefix, never over itself: an npm that replaces its own tree mid-run can crash loading a module the new tree dropped (workflows#157), so a second call in one job does nothing. This file is the one place the fleet's npm version is written.
 
 runs:
   using: composite
