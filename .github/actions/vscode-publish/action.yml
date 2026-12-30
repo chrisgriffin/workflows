@@ -73,8 +73,7 @@
 # case, so a caller publishing more than one extension raises the timeout first.
 name: Publish a VS Code extension
 description: >-
-  Publish a GitHub Release's .vsix to the VS Code Marketplace and Open VSX, by
-  trusted publishing or a stored token, and read each publish back.
+  Publish a GitHub Release's .vsix to the VS Code Marketplace and Open VSX, by trusted publishing or a stored token, and read each publish back.
 
 inputs:
   version:
@@ -82,21 +81,16 @@ inputs:
     required: true
   packages:
     description: >-
-      Glob of packaged VS Code extensions (`./*.vsix`), matched against the
-      Release's own assets.
+      Glob of packaged VS Code extensions (`./*.vsix`), matched against the Release's own assets.
     required: true
   vsce-pat:
     description: >-
-      The VS Code Marketplace publisher token, a global Azure DevOps PAT. Used
-      only when the job does not grant `id-token: write` or trusted publishing
-      fails. Microsoft retires global PATs on 2027-01-27 (README).
+      The VS Code Marketplace publisher token, a global Azure DevOps PAT. Used only when the job does not grant `id-token: write` or trusted publishing fails. Microsoft retires global PATs on 2027-01-27 (README).
     required: false
     default: ""
   ovsx-pat:
     description: >-
-      An Open VSX (open-vsx.org) access token, which wins over trusted
-      publishing there. Its namespace must already exist and match the
-      extension's publisher.
+      An Open VSX (open-vsx.org) access token, which wins over trusted publishing there. Its namespace must already exist and match the extension's publisher.
     required: false
     default: ""
 

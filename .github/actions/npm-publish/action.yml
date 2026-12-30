@@ -15,21 +15,16 @@
 # the two attempts here are separate.
 name: npm publish
 description: >-
-  Publish the checkout's package unless the registry already has its version,
-  by trusted publishing first where that applies, with provenance when asked.
+  Publish the checkout's package unless the registry already has its version, by trusted publishing first where that applies, with provenance when asked.
 
 inputs:
   registry:
     description: >-
-      The registry being published to. Trusted publishing is tried only for
-      `https://registry.npmjs.org`, and only when the caller grants
-      `id-token: write`.
+      The registry being published to. Trusted publishing is tried only for `https://registry.npmjs.org`, and only when the caller grants `id-token: write`.
     required: true
   provenance:
     description: >-
-      "true" publishes with `--provenance`, which needs the caller's
-      `id-token: write`. A trusted publish from a public repo carries
-      provenance either way.
+      "true" publishes with `--provenance`, which needs the caller's `id-token: write`. A trusted publish from a public repo carries provenance either way.
     required: false
     default: "false"
 
