@@ -1,6 +1,6 @@
 # workflows
 
-The reusable GitHub Actions workflows and composite actions every repo in the fleet calls. Public, so a public caller can use them: GitHub refuses a `uses:` of a reusable workflow or action hosted in a private repo from a public one (verified live, chrisgriffin/ops#440).
+The reusable GitHub Actions workflows and composite actions every repo in the fleet calls. Public, so a public caller can use them: GitHub refuses a `uses:` of a reusable workflow or action hosted in a private repo from a public one.
 
 A target commits only a thin trigger stub, the `on:` block plus one job that `uses:` a workflow here at `@develop`, so a fix lands once here and every caller runs it from its next event. Every workflow declares the secrets it reads under `on.workflow_call.secrets`, and a stub passes each one by name (`secrets:` with `${{ secrets.NAME }}` entries), never `secrets: inherit`, so a workflow in another repo sees only what the stub hands it; they are named here, never held here. The caller's `permissions:` is the ceiling: a stub grants at least what the called job declares, or the run fails at startup with zero jobs.
 
@@ -248,4 +248,4 @@ The stubs every target carries, calling the bodies above at `develop` so this re
 
 `test/` holds a Jest suite, one file per body, that parses each workflow with `js-yaml` and runs the shell that decides something the way the runner would (`bash -e`, the step's own `env:` names) against throwaway git repos and fixtures: the CI gate's scope, the repo standard's budget, docs check and docs sync, the release PR's version bump, PR list and changelog splice, the release's changelog cut and Marketplace publish, token fallback and read-back, the npm publish and its token fallback, the sync's refused-push fallback, and that the mention hook starts nothing. `test/tmp.js` is the tmp-directory helper the CI gate suite imports. `test/workflows.test.js` pins what every file here follows: `workflow_call` only, secrets declared by name, a timeout on every job, a full commit SHA on every GitHub-owned action, nothing under `chrisgriffin/ops/.github`.
 
-The suite moved here from the operator with the bodies (ops#1683, phase B), so a change to a body is checked by the PR that makes it. The repo-standard action's tests lay the real templates with its own sync and prove a filled tree passes the docs check.
+The suite lives beside the bodies, so a change to a body is checked by the PR that makes it. The repo-standard action's tests lay the real templates with its own sync and prove a filled tree passes the docs check.
