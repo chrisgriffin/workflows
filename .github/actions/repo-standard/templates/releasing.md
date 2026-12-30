@@ -20,11 +20,11 @@ TODO(slot): one sentence — what a release of this repo produces, and where it 
 4. The merge runs `create-github-release.yml`, which tags `vX.Y.Z` and
    creates the GitHub Release from that version's `CHANGELOG.md` entry,
    along with anything this repo builds or publishes (below).
-5. `sync-main-to-develop.yml` merges `main` back into `develop`. When the
-   merge conflicts, or `develop`'s ruleset refuses the push, it opens a
-   `sync/main-to-develop-*` PR instead, for a human to merge.
+5. The maintainer's GitHub App merges `main` back into `develop`, with no PR.
+   Only when that merge conflicts does it open one, from a
+   `sync/main-to-develop-*` branch, for a human to resolve and merge.
 
-All three files are thin stubs calling the shared release workflows in the
+Both files are thin stubs calling the shared release workflows in the
 public chrisgriffin/workflows repo, called at its `develop` branch, so every
 repo in the fleet releases the same way.
 

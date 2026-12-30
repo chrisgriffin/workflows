@@ -165,8 +165,8 @@ jobs:
           # This is the robust half of the fix. The `[skip-release]` marker
           # below is the cheap half, and it alone is not enough: the marker
           # rides on the sync's own commit, and when the sync goes through a PR
-          # (a conflict, a mixed file) GitHub's merge commit reads "Merge pull
-          # request #N ..." and the marker never appears in head_commit.message.
+          # (a conflict, a mixed file, a refused push) GitHub's merge commit reads
+          # "Merge pull request #N ..." and the marker never appears in head_commit.message.
           REAL=$(git rev-list --count --no-merges origin/main..origin/develop)
           if [ "$REAL" = "0" ]; then
             echo "develop is $AHEAD commit(s) ahead of main, but all are merges — nothing new to release."

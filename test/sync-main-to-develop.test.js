@@ -4,7 +4,7 @@
  * `_reusable-sync-main-to-develop.yml` — after every push to main, main is
  * owed to develop. The merge step's shell RUNS here against real git repos
  * in tmp (the spawn-real-git convention): asserting on the YAML's text would
- * only prove the words changed, not that a clean merge opens no PR.
+ * only prove the words changed, not which merge is pushed.
  */
 const { execFileSync } = require("child_process")
 const { mkdtempSync, writeFileSync, readFileSync, rmSync } = require("fs")
@@ -74,7 +74,7 @@ describe("the conflict PR", () => {
     // PAT's actor was the reviewer (GitHub rejects a request from a PR's own
     // author), silently leaving the branch pushed with no PR at all.
     expect(mergeStep().run).toMatch(
-      /gh pr edit "\$BRANCH" --add-reviewer chrisgriffin 2>\/dev\/null \|\| true/,
+      /gh pr edit "\$BRANCH" --add-reviewer "\$GITHUB_REPOSITORY_OWNER" 2>\/dev\/null \|\| true/,
     )
   })
 })
@@ -168,6 +168,7 @@ function runStep({ work, shim }) {
         ...process.env,
         PATH: `${shim.dir}:${process.env.PATH}`,
         GH_TOKEN: "t",
+        GITHUB_REPOSITORY_OWNER: "acme",
       },
     })
     return { status: 0, stdout, stderr: "" }
@@ -192,8 +193,34 @@ const branches = origin =>
   git(origin, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads")
 
 /** The step run on `makeRepos(o)`: its exit, output, gh calls and origin. */
-function sync({ open, ...o }) {
+function sync({ open, refuses, moves, ...o }) {
   const { origin, work } = makeRepos(o)
+  // Another PR merges into develop between the job's fetch and its push.
+  if (moves) {
+    const tree = git(origin, "rev-parse", "develop^{tree}")
+    const next = git(
+      work,
+      "commit-tree",
+      tree,
+      "-p",
+      "develop",
+      "-m",
+      "feat: new",
+    )
+    git(work, "push", "-q", origin, `${next}:refs/heads/next`)
+    writeFileSync(
+      join(origin, "hooks", "pre-receive"),
+      "#!/bin/sh\n[ -e moved ] && exit 0\n: > moved\nunset GIT_QUARANTINE_PATH\ngit update-ref refs/heads/develop refs/heads/next\nexit 1\n",
+      { mode: 0o755 },
+    )
+  }
+  // As a ruleset that requires a PR does.
+  if (refuses)
+    writeFileSync(
+      join(origin, "hooks", "update"),
+      '#!/bin/sh\n[ "$1" != refs/heads/develop ]\n',
+      { mode: 0o755 },
+    )
   const was = git(origin, "rev-parse", "develop")
   const shim = ghShim(open)
   const r = runStep({ work, shim })
@@ -205,28 +232,49 @@ function sync({ open, ...o }) {
     calls: ghCalls(shim.log),
     branch,
     pkg: branch && git(origin, "show", `${branch}:package.json`),
+    log: git(origin, "log", "--format=%s", "develop"),
     developMoved: git(origin, "rev-parse", "develop") !== was,
+    developHasMain:
+      git(origin, "merge-base", "develop", "main") ===
+      git(origin, "rev-parse", "main"),
   }
 }
 
-// The App's push was refused for GitHub's hourly limit, this job's six pushes
-// for develop's ruleset, and it opened a PR with nothing in it to review.
-describe("a clean merge of main's own files opens no PR", () => {
-  it.each([
+// A copy of agentic-ds has no App: with no push and no PR, its main never went
+// back to develop.
+describe("a clean merge of main's own files", () => {
+  const CLEAN = [
     ["develop has nothing of its own", {}],
     ["develop has work of its own", { developAdds: true }],
-  ])("%s", (_, o) => {
+  ]
+
+  it.each(CLEAN)("is pushed, with no PR: %s", (_, o) => {
     const r = sync(o)
     expect(r.status).toBe(0)
     expect(r.calls).toBe("")
     expect(r.branch).toBeUndefined()
-    expect(r.stdout).toContain("The loop App puts main on develop.")
+    expect(r.developHasMain).toBe(true)
   })
 
-  it("develop is the App's alone to push: this job never tries", () => {
-    expect(sync({ developAdds: true }).developMoved).toBe(false)
-    const pushes = mergeStep().run.match(/push origin .*/g)
-    expect(pushes).toEqual(['push origin "$BRANCH"'])
+  it.each(CLEAN)("opens a PR when develop refuses the push: %s", (_, o) => {
+    const r = sync({ ...o, refuses: true })
+    expect(r.status).toBe(0)
+    expect(r.developMoved).toBe(false)
+    expect(r.pkg).toContain("0.12.0")
+    expect(r.calls).toMatch(/--body `main` goes back into `develop`\./)
+    expect(r.calls).toContain("because `develop` refused the push")
+  })
+
+  it("is merged again when develop moved under the push", () => {
+    const r = sync({ moves: true })
+    expect(r.status).toBe(0)
+    expect(r.calls).toBe("")
+    expect(r.developHasMain).toBe(true)
+    expect(r.log).toContain("feat: new")
+  })
+
+  it("is skipped in this account's repos, where an App does it", () => {
+    expect(doc.jobs.sync.if).toBe("github.repository_owner != 'chrisgriffin'")
   })
 
   it("a develop that holds main already says so", () => {
@@ -250,7 +298,7 @@ describe("a merge that needs a person opens a PR", () => {
     )
     expect(r.calls).toMatch(/conflict markers still in it/)
     expect(r.calls).toContain("--base develop")
-    expect(r.calls).toContain("--add-reviewer chrisgriffin")
+    expect(r.calls).toContain("--add-reviewer acme")
     expect(r.developMoved).toBe(false)
   })
 
@@ -278,7 +326,7 @@ describe("a merge that needs a person opens a PR", () => {
       /--body `main` and `develop` both changed `package\.json`\./,
     )
     expect(r.calls).not.toMatch(/conflict markers still in it/i)
-    expect(r.calls).toContain("--add-reviewer chrisgriffin")
+    expect(r.calls).toContain("--add-reviewer acme")
     expect(r.developMoved).toBe(false)
   })
 })
