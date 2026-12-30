@@ -13,6 +13,7 @@ const { spawnSync } = require("child_process")
 const { join } = require("path")
 const os = require("os")
 const yaml = require("js-yaml")
+const { tmp } = require("./tmp")
 const { readWorkflow } = require("./workflow-file")
 
 const { text } = readWorkflow("_reusable-release-pr.yml")
@@ -62,19 +63,9 @@ describe("_reusable-release-pr.yml — authenticates with RELEASE_PR_TOKEN, not 
   })
 })
 
-describe("_reusable-release-pr.yml — reviewer request and PR reuse", () => {
-  it("requests chrisgriffin at creation, never on an edit", () => {
-    expect(commands).toMatch(
-      /gh pr create[\s\S]{0,400}?--reviewer chrisgriffin/,
-    )
-    const edits = commands
-      .split("\n")
-      .filter(line => line.includes("gh pr edit"))
-    expect(edits.length).toBeGreaterThan(0)
-    for (const line of edits) {
-      expect(line).not.toContain("--reviewer")
-      expect(line).not.toContain("--add-reviewer")
-    }
+describe("_reusable-release-pr.yml — no review request, and PR reuse", () => {
+  it("no line of the workflow requests a reviewer (#221)", () => {
+    expect(commands).not.toMatch(/reviewer|reviewRequests/i)
   })
 
   it("retries the existing-PR lookup instead of trusting one possibly-stale read", () => {
@@ -85,55 +76,52 @@ describe("_reusable-release-pr.yml — reviewer request and PR reuse", () => {
     expect(text).toContain("find_existing")
   })
 
-  // ops#1457 — on one repo the create opened the PR, then its reviewer
-  // request failed (a GraphQL 5xx), and the raced path only edited the title.
-  describe("ensure_reviewer, run on the raced path", () => {
-    const fn = (commands.match(/ensure_reviewer\(\) \{[\s\S]*?\n {10}\}/) || [
-      "",
-    ])[0]
-    const run = viewJson => {
-      const dir = mkdtempSync(join(os.tmpdir(), "release-pr-gh-"))
+  // The step's own shell from the lookup down, against a `gh` that logs each
+  // call: `create` exits as told, and the open PR shows only once it has run.
+  describe("the lookup and create, run", () => {
+    const step = yaml
+      .load(text)
+      .jobs["release-pr"].steps.find(
+        s => s.name === "Create or update release PR",
+      )
+    const block = step.run.slice(step.run.indexOf("find_existing() {"))
+    const run = createStatus => {
+      const dir = tmp("release-pr-gh-")
       const log = join(dir, "calls")
       writeFileSync(
         join(dir, "gh"),
-        `#!/bin/bash\necho "$*" >> ${log}\n` +
-          `[ "$1 $2" = "pr view" ] && echo '${viewJson}' | jq -c "\${@: -1}"\nexit 0\n`,
+        `#!/bin/bash
+[ "$1 $2" = "pr list" ] && { grep -q "^pr create" "${log}" 2>/dev/null && echo 377; exit 0; }
+echo "$*" >> "${log}"
+[ "$1 $2" = "pr create" ] && exit ${createStatus}
+exit 0
+`,
         { mode: 0o755 },
       )
-      spawnSync("bash", ["-c", `${fn}\nensure_reviewer 377`], {
+      const r = spawnSync("bash", ["-e", "-c", `sleep() { :; }\n${block}`], {
         env: {
           ...process.env,
           PATH: `${dir}:${process.env.PATH}`,
-          GITHUB_REPOSITORY: "o/r",
+          BRANCH: "release/next",
+          TITLE: "chore: release v1.2.3",
+          BODY: "body",
         },
         encoding: "utf8",
       })
-      return readFileSync(log, "utf8")
+      return { status: r.status, calls: readFileSync(log, "utf8").trim() }
     }
+    const create =
+      "pr create --title chore: release v1.2.3 --body body --base main --head release/next --draft"
 
-    it("requests chrisgriffin when he has neither a request nor a review", () => {
-      expect(run('{"reviewRequests":[],"reviews":[]}')).toContain(
-        "api -X POST repos/o/r/pulls/377/requested_reviewers -f reviewers[]=chrisgriffin",
-      )
+    it("opens the draft in one call that names no reviewer (#221)", () => {
+      expect(run(0)).toEqual({ status: 0, calls: create })
     })
 
-    it.each([
-      [
-        "a pending request",
-        '{"reviewRequests":[{"login":"chrisgriffin"}],"reviews":[]}',
-      ],
-      [
-        "a review",
-        '{"reviewRequests":[],"reviews":[{"author":{"login":"chrisgriffin"}}]}',
-      ],
-    ])("leaves it alone when he already has %s", (_, json) => {
-      expect(run(json)).not.toContain("requested_reviewers")
-    })
-
-    it("is called only from the raced path, never the per-push edit", () => {
-      const raced = commands.split("Create raced with existing PR")[1]
-      expect(raced.split("else")[0]).toContain('ensure_reviewer "$EXISTING"')
-      expect(commands.match(/ensure_reviewer "/g)).toHaveLength(1)
+    it("only updates the PR a create raced with (#221)", () => {
+      expect(run(1)).toEqual({
+        status: 0,
+        calls: `${create}\npr edit 377 --title chore: release v1.2.3 --body body`,
+      })
     })
   })
 
@@ -824,7 +812,7 @@ describe("_reusable-release-pr.yml — draft, no Evaluator status of its own", (
   const steps = job.steps
 
   it("opens the release PR as a draft, and never flips an existing one", () => {
-    const create = commands.match(/gh pr create[\s\S]*?--reviewer chrisgriffin/)
+    const create = commands.match(/gh pr create[\s\S]*?; then/)
     expect(create[0]).toMatch(/--draft/)
     expect(commands).not.toMatch(/gh pr ready --undo/)
   })

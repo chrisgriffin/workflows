@@ -730,21 +730,6 @@ jobs:
               --json number --jq '.[0].number // empty' 2>/dev/null
           }
 
-          # gh opens a PR and then requests its reviewer in a second call.
-          # When only that second call fails, the create exits non-zero with
-          # the PR already open and lands in the raced path below — how
-          # token-atlas#377 opened with no request (ops#1457). That path
-          # calls this: request Chris only if he has neither a pending
-          # request nor a review, so it never re-requests an approval.
-          ensure_reviewer() {
-            if gh pr view "$1" --json reviewRequests,reviews \
-              --jq '[.reviewRequests[].login, .reviews[].author.login] | index("chrisgriffin")' | grep -qx null; then
-              echo "Requesting chrisgriffin's review on #$1."
-              gh api -X POST "repos/$GITHUB_REPOSITORY/pulls/$1/requested_reviewers" -f 'reviewers[]=chrisgriffin' >/dev/null ||
-                echo "::warning::Could not request chrisgriffin's review on #$1."
-            fi
-          }
-
           # `gh pr list` can momentarily return empty right after the force-push
           # (GitHub eventual consistency) or fail on a flaky API call. Retry a
           # few times so we don't wrongly fall through to `gh pr create` for a
@@ -768,23 +753,18 @@ jobs:
             # A concurrent run (or a still-consistent list) may have opened the
             # PR already; gh then errors with "already exists". Treat that as
             # success: re-query and edit instead of failing the whole release.
-            # --reviewer is set here, once, at creation — the `gh pr edit` paths
-            # deliberately leave it alone, since re-requesting on every push to
-            # develop would dismiss Chris's approval and this PR (which is
-            # refreshed for the life of the release) could never reach a
-            # mergeable state.
+            # No --reviewer: the owner releases when ready, from a list of
+            # release PRs (the owner's decision, 2026-12-30, #221).
             if ! gh pr create \
               --title "$TITLE" \
               --body "$BODY" \
               --base main \
               --head "$BRANCH" \
-              --draft \
-              --reviewer chrisgriffin; then
+              --draft; then
               EXISTING=$(find_existing) || EXISTING=""
               if [ -n "$EXISTING" ]; then
                 echo "Create raced with existing PR #$EXISTING — updating it instead."
                 gh pr edit "$EXISTING" --title "$TITLE" --body "$BODY"
-                ensure_reviewer "$EXISTING"
               else
                 echo "::error::gh pr create failed and no open release PR was found." >&2
                 exit 1
