@@ -73,13 +73,9 @@ jobs:
           # The token enters git per command, as a header, never .git/config.
           AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
 
-          # Open a PR carrying whatever is on HEAD, for the owner to review,
-          # unless one for this repo is open already.
+          # Open a PR carrying whatever is on HEAD, for the owner to review.
+          # An open sync PR holds an older main, so each merge gets its own.
           open_sync_pr() {
-            if gh pr list --base develop --json headRefName --jq '.[].headRefName' | grep -q '^sync/main-to-develop-'; then
-              echo "::notice::A sync PR is open already."
-              return
-            fi
             BRANCH="sync/main-to-develop-$(TZ='America/Los_Angeles' date +%Y%m%d%H%M%S)"
             git checkout -b "$BRANCH"
             git -c "http.extraheader=AUTHORIZATION: basic $AUTH" push origin "$BRANCH"

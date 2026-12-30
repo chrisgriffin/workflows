@@ -254,13 +254,17 @@ describe("a merge that needs a person opens a PR", () => {
     expect(r.developMoved).toBe(false)
   })
 
-  it("no second PR while a sync PR is open; another PR does not count", () => {
-    const o = { developEditsSameLine: true }
-    const held = sync({ ...o, open: "sync/main-to-develop-1234567" })
-    expect(held.status).toBe(0)
-    expect(held.calls).toBe("")
-    expect(held.branch).toBeUndefined()
-    expect(sync({ ...o, open: "7-fix-sync" }).calls).toContain("pr create")
+  // An open sync PR holds an older main: a later release's merge-back that
+  // needs a person opens its own, conflict or mixed.
+  it.each([
+    ["a conflict", { developEditsSameLine: true }],
+    ["a mixed file", { developEditsOtherHunk: true }],
+  ])("%s opens its own PR while an older sync PR is open", (_, o) => {
+    const r = sync({ ...o, open: "sync/main-to-develop-1234567" })
+    expect(r.status).toBe(0)
+    expect(r.calls).toContain("pr create")
+    expect(r.branch).toMatch(/^sync\/main-to-develop-/)
+    expect(r.pkg).toContain("0.12.0")
   })
 
   // workflows#149: when develop and main edited different hunks of one file,
