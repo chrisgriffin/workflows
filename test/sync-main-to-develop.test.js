@@ -140,13 +140,19 @@ function makeRepos({
   return { origin, work }
 }
 
-/** A `gh` on PATH that records argv instead of calling GitHub. */
-function ghShim() {
+/** A `gh` on PATH that records argv instead of calling GitHub, where a PR of
+ *  each head in `open` is open. */
+function ghShim(open = "") {
   const dir = tmp("sync-gh-")
   const log = join(dir, "gh.log")
   writeFileSync(
     join(dir, "gh"),
-    ["#!/bin/sh", `printf '%s\\n' "$*" >> "${log}"`, "exit 0"].join("\n"),
+    [
+      "#!/bin/sh",
+      `case "$*" in "pr list"*) echo "${open}"; exit 0 ;; esac`,
+      `printf '%s\\n' "$*" >> "${log}"`,
+      "exit 0",
+    ].join("\n"),
     { mode: 0o755 },
   )
   return { dir, log }
@@ -186,10 +192,10 @@ const branches = origin =>
   git(origin, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads")
 
 /** The step run on `makeRepos(o)`: its exit, output, gh calls and origin. */
-function sync(o) {
+function sync({ open, ...o }) {
   const { origin, work } = makeRepos(o)
   const was = git(origin, "rev-parse", "develop")
-  const shim = ghShim()
+  const shim = ghShim(open)
   const r = runStep({ work, shim })
   const branch = branches(origin)
     .split("\n")
@@ -246,6 +252,15 @@ describe("a merge that needs a person opens a PR", () => {
     expect(r.calls).toContain("--base develop")
     expect(r.calls).toContain("--add-reviewer chrisgriffin")
     expect(r.developMoved).toBe(false)
+  })
+
+  it("no second PR while a sync PR is open; another PR does not count", () => {
+    const o = { developEditsSameLine: true }
+    const held = sync({ ...o, open: "sync/main-to-develop-1234567" })
+    expect(held.status).toBe(0)
+    expect(held.calls).toBe("")
+    expect(held.branch).toBeUndefined()
+    expect(sync({ ...o, open: "7-fix-sync" }).calls).toContain("pr create")
   })
 
   // workflows#149: when develop and main edited different hunks of one file,
