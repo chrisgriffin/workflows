@@ -176,10 +176,11 @@ jobs:
     # caller runs only off a pull request: the release PR never ran that one,
     # so its caller passes `skip_main_push: false` and it still runs here.
     #
-    # A pull request by `asked_author` into develop skips each push and runs on
-    # the `build` label, so a round of fixes costs one build, not one a push.
-    # The caller's own `if:` stops any other label, as a skip here posts a
-    # skipped check over a red one.
+    # A pull request by `asked_author` into develop skips each push (opened,
+    # synchronize) and runs on the `build` label, so a round of fixes costs one
+    # build, not one a push. Every other event builds: one with no new commit
+    # (reopened, ready_for_review, another label) would post a skipped check
+    # over a red one. The caller's own `if:` stops any other label.
     if: >-
       !(inputs.skip_main_push == true &&
         github.event_name == 'push' && github.ref == 'refs/heads/main') &&
@@ -188,6 +189,8 @@ jobs:
        (inputs.skip_draft != true &&
         github.event.pull_request.head.ref != 'release/next')) &&
       (github.event.label.name == 'build' ||
+       (github.event.action != 'opened' &&
+        github.event.action != 'synchronize') ||
        github.event.pull_request.user.login != inputs.asked_author ||
        github.event.pull_request.base.ref != 'develop')
     runs-on: ubuntu-latest

@@ -204,14 +204,16 @@ describe("a pull request that builds when asked (asked_author)", () => {
   const ASKED = { asked_author: "bot" }
 
   it("skips each push by that author into develop, and runs on the build label", () => {
-    for (const action of [
-      "opened",
-      "synchronize",
-      "reopened",
-      "ready_for_review",
-    ])
+    for (const action of ["opened", "synchronize"])
       expect(runs({ ...push, action }, ASKED)).toBe(false)
     expect(runs(label("build"), ASKED)).toBe(true)
+  })
+
+  // A skip on an event that brings no commit lands over the last run's red.
+  it("builds every event that brings no commit, so no skip sits over a red check", () => {
+    for (const action of ["reopened", "ready_for_review", "edited"])
+      expect(runs({ ...push, action }, ASKED)).toBe(true)
+    expect(runs(label("expedite"), ASKED)).toBe(true)
   })
 
   it("still builds every push by anyone else, into main, or with the input unset", () => {
@@ -221,9 +223,7 @@ describe("a pull request that builds when asked (asked_author)", () => {
     expect(runs({}, ASKED, "push")).toBe(true)
   })
 
-  it("runs that author's on no other label, and no draft", () => {
-    expect(runs(label("expedite"), ASKED)).toBe(false)
-    // Built again, never skipped over a red check, where a stub lets one in.
+  it("runs no draft, even on the build label", () => {
     expect(runs(label("expedite", pr("someone")), ASKED)).toBe(true)
     expect(runs(label("build", pr("bot", "develop", true)), ASKED)).toBe(false)
   })
