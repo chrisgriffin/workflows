@@ -14,6 +14,7 @@ const { spawnSync } = require("child_process")
 const { dirname, join } = require("path")
 const yaml = require("js-yaml")
 const { tmp } = require("./tmp")
+const { holds } = require("./workflow-file")
 
 const WORKFLOW = join(
   __dirname,
@@ -178,20 +179,15 @@ describe("the ci job's guard", () => {
 // A pull request that builds when asked: the job's own `if:`, read as the
 // runner reads it, over each event a stub can send.
 describe("a pull request that builds when asked (asked_author)", () => {
-  const js = doc.jobs.ci.if
-    .replaceAll("'", '"')
-    .replaceAll("github.event.label.name", "github.event.label?.name")
-    .replaceAll("github.event.pull_request.", "github.event.pull_request?.")
   const runs = (event = {}, inputs = {}, name = "pull_request") =>
-    Boolean(
-      new Function("github", "inputs", `return (${js})`)(
-        {
-          event_name: name,
-          ref: name === "push" ? "refs/heads/develop" : "refs/pull/7/merge",
-          event,
-        },
-        { skip_draft: true, skip_main_push: true, asked_author: "", ...inputs },
-      ),
+    holds(
+      doc.jobs.ci.if,
+      {
+        event_name: name,
+        ref: name === "push" ? "refs/heads/develop" : "refs/pull/7/merge",
+        event,
+      },
+      { skip_draft: true, skip_main_push: true, asked_author: "", ...inputs },
     )
   const pr = (login = "bot", base = "develop", draft = false) => ({
     draft,
@@ -225,9 +221,10 @@ describe("a pull request that builds when asked (asked_author)", () => {
     expect(runs({}, ASKED, "push")).toBe(true)
   })
 
-  it("runs on no other label, and on no draft", () => {
-    expect(runs(label("expedite"))).toBe(false)
+  it("runs that author's on no other label, and no draft", () => {
     expect(runs(label("expedite"), ASKED)).toBe(false)
+    // Built again, never skipped over a red check, where a stub lets one in.
+    expect(runs(label("expedite", pr("someone")), ASKED)).toBe(true)
     expect(runs(label("build", pr("bot", "develop", true)), ASKED)).toBe(false)
   })
 })

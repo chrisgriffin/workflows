@@ -21,6 +21,7 @@ const {
 const { tmpdir } = require("os")
 const { join } = require("path")
 const yaml = require("js-yaml")
+const { holds } = require("./workflow-file")
 
 const workflow = yaml.load(
   readFileSync(
@@ -151,49 +152,27 @@ describe("the interface", () => {
 })
 
 describe("deploy-preview workflow", () => {
-  // Evaluates the job's `if:` as JavaScript: it uses only ==, !=, && and ||
-  // over github.* fields and quoted strings. GitHub's == and != compare
-  // strings ignoring case, so every string, field and literal alike, is
-  // lowercased before the strict JavaScript comparison.
-  const lowercase = value =>
-    typeof value === "string"
-      ? value.toLowerCase()
-      : value && typeof value === "object"
-        ? Object.fromEntries(
-            Object.entries(value).map(([k, v]) => [k, lowercase(v)]),
-          )
-        : value
   const runsFor = ({
     draft = false,
     branch = "feature",
     fork = false,
     actor = "cgio-agent",
   }) =>
-    new Function(
-      "github",
-      `return ${job.if
-        .replace(/'[^']*'/g, literal => literal.toLowerCase())
-        .replace(/!=/g, "!==")
-        .replace(/([^!=])==/g, "$1===")}`,
-    )(
-      lowercase({
-        repository: "chrisgriffin/chrisgriffin.io",
-        actor,
-        head_ref: branch,
-        event: {
-          pull_request: {
-            draft,
-            head: {
-              repo: {
-                full_name: fork
-                  ? "someone/fork"
-                  : "chrisgriffin/chrisgriffin.io",
-              },
+    holds(job.if, {
+      repository: "chrisgriffin/chrisgriffin.io",
+      actor,
+      head_ref: branch,
+      event: {
+        pull_request: {
+          draft,
+          head: {
+            repo: {
+              full_name: fork ? "someone/fork" : "chrisgriffin/chrisgriffin.io",
             },
           },
         },
-      }),
-    )
+      },
+    })
 
   it("previews a ready PR and the release PR even as a draft", () => {
     expect(runsFor({})).toBe(true)
@@ -215,7 +194,7 @@ describe("deploy-preview workflow", () => {
   })
 
   // Evaluates the job's BRANCH expression (`a == 'b' && 'c' || d`) the way
-  // runsFor evaluates its `if:`.
+  // `holds` evaluates an `if:`, keeping the case of what it returns.
   const buildBranch = headRef =>
     new Function(
       "github",

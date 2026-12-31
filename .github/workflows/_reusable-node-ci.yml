@@ -85,7 +85,7 @@ on:
         default: true
       asked_author:
         description: >-
-          The login whose pull requests into `develop` build once, when asked, and not on every push: this job then skips each push to one and runs when the `build` label is put on it. A skipped job reports its required check as satisfied, so set it only where something else holds the merge until that one build is green. The stub must list `labeled` in its `pull_request.types`, stop any other label in its own job `if:`, and keep events with no new commit out of the build's concurrency group (README has all three). Empty (the default) builds on every push.
+          The login whose pull requests into `develop` skip this job on a push and run it on the `build` label. GitHub takes a skipped check for a passed one, so set it only where something else holds the merge until that build is green; README says what the stub needs. Empty (the default) builds on every push.
         required: false
         type: string
         default: ""
@@ -178,8 +178,8 @@ jobs:
     #
     # A pull request by `asked_author` into develop skips each push and runs on
     # the `build` label, so a round of fixes costs one build, not one a push.
-    # Any other label runs nothing; the caller's own `if:` stops it first, as a
-    # skip here posts a skipped check over a red one.
+    # The caller's own `if:` stops any other label, as a skip here posts a
+    # skipped check over a red one.
     if: >-
       !(inputs.skip_main_push == true &&
         github.event_name == 'push' && github.ref == 'refs/heads/main') &&
@@ -188,10 +188,8 @@ jobs:
        (inputs.skip_draft != true &&
         github.event.pull_request.head.ref != 'release/next')) &&
       (github.event.label.name == 'build' ||
-       (github.event.action != 'labeled' &&
-        (inputs.asked_author == '' ||
-         github.event.pull_request.user.login != inputs.asked_author ||
-         github.event.pull_request.base.ref != 'develop')))
+       github.event.pull_request.user.login != inputs.asked_author ||
+       github.event.pull_request.base.ref != 'develop')
     runs-on: ubuntu-latest
     # This job runs CALLER-SUPPLIED shell (`run: ${{ inputs.run }}`). Without
     # a permissions block the ceiling is the calling repo's default token —
