@@ -13,11 +13,7 @@ const lock = JSON.parse(
 )
 const installed = name =>
   Object.entries(lock.packages)
-    .filter(
-      ([path]) =>
-        path === `node_modules/${name}` ||
-        path.endsWith(`/node_modules/${name}`),
-    )
+    .filter(([path]) => `/${path}`.endsWith(`/node_modules/${name}`))
     .map(([path, { version }]) => ({ path, version }))
 const below = (version, floor) => {
   const [a, b] = [version, floor].map(v => v.split(".").map(Number))
