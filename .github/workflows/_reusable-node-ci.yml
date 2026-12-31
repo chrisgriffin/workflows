@@ -85,7 +85,7 @@ on:
         default: true
       asked_author:
         description: >-
-          The login whose pull requests into `develop` build once, when asked, and not on every push: this job then skips each push to one and runs when the `build` label is put on it. A skipped job reports its required check as satisfied, so set it only where something else holds the merge until that one build is green. The stub must list `labeled` in its `pull_request.types`, and give any other label a concurrency group of its own (README), or that label cancels a running build. Empty (the default) builds on every push.
+          The login whose pull requests into `develop` build once, when asked, and not on every push: this job then skips each push to one and runs when the `build` label is put on it. A skipped job reports its required check as satisfied, so set it only where something else holds the merge until that one build is green. The stub must list `labeled` in its `pull_request.types`, stop any other label in its own job `if:`, and keep events with no new commit out of the build's concurrency group (README has all three). Empty (the default) builds on every push.
         required: false
         type: string
         default: ""
@@ -158,7 +158,7 @@ jobs:
     # returns that PR to draft before every refresh, so each develop merge
     # skips here (~190 billed min/week, Actions audit 2026-09-13) and marking
     # it ready runs the gate on the exact tree the merge button sits on
-    # (ops#1434). A ready PR runs on every event, synchronize included; the
+    # (ops#1434). A ready one runs on every event, synchronize included; the
     # old "skip synchronize on release/next" let a ready release PR merge on
     # a tree verified only when it opened.
     #
@@ -178,7 +178,8 @@ jobs:
     #
     # A pull request by `asked_author` into develop skips each push and runs on
     # the `build` label, so a round of fixes costs one build, not one a push.
-    # Any other label runs nothing, in a caller that lists `labeled` or not.
+    # Any other label runs nothing; the caller's own `if:` stops it first, as a
+    # skip here posts a skipped check over a red one.
     if: >-
       !(inputs.skip_main_push == true &&
         github.event_name == 'push' && github.ref == 'refs/heads/main') &&
