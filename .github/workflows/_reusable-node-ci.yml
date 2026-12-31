@@ -83,6 +83,12 @@ on:
         required: false
         type: boolean
         default: true
+      asked_author:
+        description: >-
+          The login whose pull requests into `develop` build once, when asked, and not on every push: this job then skips each push to one and runs when the `build` label is put on it. A skipped job reports its required check as satisfied, so set it only where something else holds the merge until that one build is green. The stub must list `labeled` in its `pull_request.types`, and give any other label a concurrency group of its own (README), or that label cancels a running build. Empty (the default) builds on every push.
+        required: false
+        type: string
+        default: ""
       knip:
         description: >-
           Run Knip (https://knip.dev), pinned to one exact version, after the repo's gate, so a PR that leaves an unused file, export or dependency fails. Default false: a repo turns it on in the PR that clears its findings and declares its real entry points in its own `knip.json`, so no repo goes red the day this lands.
@@ -169,13 +175,22 @@ jobs:
     # only cost minutes and one more chance at a flaky red. Not for a job the
     # caller runs only off a pull request: the release PR never ran that one,
     # so its caller passes `skip_main_push: false` and it still runs here.
+    #
+    # A pull request by `asked_author` into develop skips each push and runs on
+    # the `build` label, so a round of fixes costs one build, not one a push.
+    # Any other label runs nothing, in a caller that lists `labeled` or not.
     if: >-
       !(inputs.skip_main_push == true &&
         github.event_name == 'push' && github.ref == 'refs/heads/main') &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.draft == false ||
        (inputs.skip_draft != true &&
-        github.event.pull_request.head.ref != 'release/next'))
+        github.event.pull_request.head.ref != 'release/next')) &&
+      (github.event.label.name == 'build' ||
+       (github.event.action != 'labeled' &&
+        (inputs.asked_author == '' ||
+         github.event.pull_request.user.login != inputs.asked_author ||
+         github.event.pull_request.base.ref != 'develop')))
     runs-on: ubuntu-latest
     # This job runs CALLER-SUPPLIED shell (`run: ${{ inputs.run }}`). Without
     # a permissions block the ceiling is the calling repo's default token —

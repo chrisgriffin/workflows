@@ -46,6 +46,7 @@ describe("the inputs that replaced the per-repo tables", () => {
     "docs_only_paths",
     "bespoke_workflows",
     "only_paths",
+    "asked_author",
   ])(
     "%s is an optional string input whose empty default skips its check",
     name => {
@@ -117,6 +118,7 @@ describe("the Knip step (workflows#73)", () => {
 describe("no check for copied code here (workflows#173)", () => {
   it("takes only the per-repo inputs, and has no Copied code step", () => {
     expect(Object.keys(doc.on.workflow_call.inputs).sort()).toEqual([
+      "asked_author",
       "bespoke_workflows",
       "claude_md_budget",
       "docs_only_paths",
@@ -170,6 +172,63 @@ describe("the ci job's guard", () => {
 
   it("keeps the draft skip it already had", () => {
     expect(guard).toContain("inputs.skip_draft != true")
+  })
+})
+
+// A pull request that builds when asked: the job's own `if:`, read as the
+// runner reads it, over each event a stub can send.
+describe("a pull request that builds when asked (asked_author)", () => {
+  const js = doc.jobs.ci.if
+    .replaceAll("'", '"')
+    .replaceAll("github.event.label.name", "github.event.label?.name")
+    .replaceAll("github.event.pull_request.", "github.event.pull_request?.")
+  const runs = (event = {}, inputs = {}, name = "pull_request") =>
+    Boolean(
+      new Function("github", "inputs", `return (${js})`)(
+        {
+          event_name: name,
+          ref: name === "push" ? "refs/heads/develop" : "refs/pull/7/merge",
+          event,
+        },
+        { skip_draft: true, skip_main_push: true, asked_author: "", ...inputs },
+      ),
+    )
+  const pr = (login = "bot", base = "develop", draft = false) => ({
+    draft,
+    user: { login },
+    base: { ref: base },
+    head: { ref: "7-a-branch" },
+  })
+  const push = { action: "synchronize", pull_request: pr() }
+  const label = (name, pull_request = pr()) => ({
+    action: "labeled",
+    label: { name },
+    pull_request,
+  })
+  const ASKED = { asked_author: "bot" }
+
+  it("skips each push by that author into develop, and runs on the build label", () => {
+    for (const action of [
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+    ])
+      expect(runs({ ...push, action }, ASKED)).toBe(false)
+    expect(runs(label("build"), ASKED)).toBe(true)
+  })
+
+  it("still builds every push by anyone else, into main, or with the input unset", () => {
+    expect(runs({ ...push, pull_request: pr("someone") }, ASKED)).toBe(true)
+    expect(runs({ ...push, pull_request: pr("bot", "main") }, ASKED)).toBe(true)
+    expect(runs(push)).toBe(true)
+    expect(runs({}, ASKED, "push")).toBe(true)
+  })
+
+  it("runs on no other label, and on no draft", () => {
+    expect(runs(label("expedite"))).toBe(false)
+    expect(runs(label("expedite"), ASKED)).toBe(false)
+    expect(runs(label("build", pr("bot", "develop", true)), ASKED)).toBe(false)
   })
 })
 
